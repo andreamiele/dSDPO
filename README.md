@@ -1,27 +1,7 @@
 <div  align="center">
-    <h1>d1: Scaling Reasoning in Diffusion Large Language Models via Reinforcement Learning</h1>
-  <p>A two-stage approach combining masked SFT with <i>diffu</i>-GRPO—a novel policy gradient method based on GRPO that features efficient log probability estimation designed for masked dLLMs—to scale reasoning capabilities in pre-trained diffusion Large Language Models</p>
+    <h1>dSDPO: Self-Distilation for Masked Diffuison Language Models (Trajectoray-Internal)</h1>
+  <p>A self-distillation method for dLLMs along the decoding trajectory.</p>
 </div>
-
-
-
-![Results](media/pull_fig.png)
-
-![Results](media/sota.png)
-
-<div align="center">
-  <hr width="100%">
-</div>
-
-**🔄Updates:**
-
-* 05-04-2025: We released the diffu-GRPO and eval code.
-* 04-11-2025: We released [our paper](https://arxiv.org/pdf/2504.12216) and [project page](https://dllm-reasoning.github.io). Additionally, the SFT code was open-sourced.
-
-<div align="center">
-  <hr width="100%">
-</div>
-
 
 
 ## Environment Setup
@@ -37,7 +17,6 @@ conda activate d1
 
 We open-source our code to perform completion-only masked SFT for dLLMs. We implement the algorithm proposed in [LLaDA](https://github.com/ML-GSAI/LLaDA), and also provide it below for completeness.
 
-![SFT Algorithm](media/algorithm_sft.png)
 
 The framework follows a similar interface to 🤗 Transformers. `dLLMTrainer` subclasses `Trainer` and overrides the loss computation to implement the diffusion loss. `dLLMDataCollator` extends `DefaultDataCollator` by incorporating a forward noising process applied to each training batch. Additionally, we provide a custom torch dataset, `dLLMSFTDataset`, tailored for completion-only SFT of dLLMs.
 
@@ -66,9 +45,6 @@ The code is inside the `diffu-grpo` directory.
   ```
 
 RL training curves across four reasoning tasks, with models initialized from Llada-Instruct (with and without SFT on s1K):
-
-![RL Curves](media/rl_curves_train.png)
-
 
 
 ## Evaluation
