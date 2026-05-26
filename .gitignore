@@ -1,0 +1,44 @@
+# virtual environment
+.venv/
+
+# uv
+uv.lock
+
+# data and checkpoints
+figures/*
+scripts/sanity_checks/*
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# jupyter
+.ipynb_checkpoints/
+
+# editors
+.vscode/
+.idea/
+
+# os
+.DS_Store
+
+
+# wandb
+wandb/
+
+# model checkpoints & outputs
+output/
+checkpoints/
+*.pt
+*.bin
+*.safetensors
+
+# slurm logs
+*.out
+*.err
+
+# env
+.env
