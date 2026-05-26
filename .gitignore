@@ -40,5 +40,8 @@ checkpoints/
 *.out
 *.err
 
+# slurm scripts (frequently modified on server)
+diffu-grpo/slurm_scripts/
+
 # env
 .env
