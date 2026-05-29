@@ -1,0 +1,179 @@
+"""
+Training script for SelfDistillTrainer.
+
+Usage:
+    accelerate launch self_distill_train.py \
+        --model_path /path/to/llada \
+        --dataset gsm8k \
+        --output_dir ./output/sd_gsm8k \
+        --diffusion_steps 128 \
+        --max_completion_length 256 \
+        --num_generations 8 \
+        --per_device_train_batch_size 8 \
+        --learning_rate 1e-6 \
+        --sd_top_k_cache 32 \
+        --sd_lambda 1.0 \
+        --sd_use_mc true
+"""
+
+import torch
+import warnings
+from dataclasses import dataclass, field
+from typing import Optional
+
+from transformers import AutoTokenizer, AutoModel, BitsAndBytesConfig
+from trl import TrlParser, ModelConfig
+from peft import LoraConfig
+
+from self_distill_trainer import SelfDistillTrainer
+from diffu_grpo_config import DiffuGRPOConfig
+from reward_func import (
+    xmlcount_reward_func,
+    soft_format_reward_func,
+    strict_format_reward_func,
+    int_reward_func,
+    correctness_reward_func,
+    countdown_reward_func,
+    correctness_reward_func_math,
+    sudoku_reward_func,
+    boxed_and_answer_tags_format_reward,
+    reward_len,
+    coding_reward_func,
+)
+from data_utils import (
+    get_gsm8k_questions,
+    get_countdown_questions,
+    get_sudoku_questions,
+    set_random_seed,
+    get_math_questions,
+    get_code_questions,
+)
+
+
+@dataclass
+class SelfDistillConfig(DiffuGRPOConfig):
+    """Extends DiffuGRPOConfig with self-distillation specific args."""
+
+    sd_top_k_cache: int = field(
+        default=32,
+        metadata={
+            "help": (
+                "Number of top-K logits to cache per position for commitment softmax. "
+                "32 gives ~13 MB/rollout vs ~200 MB for full vocab (bf16). "
+                "Paper shows negligible signal loss with top-32."
+            )
+        },
+    )
+    sd_lambda: float = field(
+        default=1.0,
+        metadata={
+            "help": (
+                "Weight on the self-distillation loss. 1.0 = pure SD loss. "
+                "Future: could blend with PPO-clip (sd_lambda < 1)."
+            )
+        },
+    )
+    sd_use_mc: bool = field(
+        default=True,
+        metadata={
+            "help": (
+                "Use Monte Carlo step sampling (sample one t per rollout). "
+                "True (default): NFE = 1 forward with grad, same as wd1/GRPO. "
+                "False: sum over all T steps — O(T) forwards, for ablation only."
+            )
+        },
+    )
+
+
+def main(config: SelfDistillConfig, model_config: ModelConfig):
+    set_random_seed(config.seed)
+
+    # --- Dataset & reward functions ---
+    if config.dataset == "gsm8k":
+        dataset = get_gsm8k_questions("train")
+        reward_functions = [
+            xmlcount_reward_func,
+            soft_format_reward_func,
+            strict_format_reward_func,
+            int_reward_func,
+            correctness_reward_func,
+        ]
+    elif config.dataset == "countdown":
+        dataset = get_countdown_questions("train")
+        reward_functions = [countdown_reward_func]
+    elif config.dataset == "sudoku":
+        dataset = get_sudoku_questions()
+        reward_functions = [sudoku_reward_func]
+    elif config.dataset == "math":
+        dataset = get_math_questions("train")
+        reward_functions = [
+            correctness_reward_func_math,
+            boxed_and_answer_tags_format_reward,
+        ]
+    elif config.dataset == "code":
+        dataset = get_code_questions()
+        reward_functions = [xmlcount_reward_func, coding_reward_func]
+    else:
+        raise ValueError(f"Unknown dataset: {config.dataset}")
+
+    dataset = dataset.shuffle(seed=config.seed)
+    if config.dataset in ["countdown", "sudoku"]:
+        train_set = dataset.select(range(0, len(dataset) - 500))
+    else:
+        train_set = dataset
+
+    # --- Model & tokenizer ---
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    bnb_config = BitsAndBytesConfig(
+        load_in_4bit=True,
+        bnb_4bit_use_double_quant=True,
+        bnb_4bit_quant_type="nf4",
+        bnb_4bit_compute_dtype=torch.bfloat16,
+    )
+
+    model = AutoModel.from_pretrained(
+        config.model_path,
+        trust_remote_code=True,
+        torch_dtype=torch.bfloat16,
+        quantization_config=bnb_config,
+    ).to(device)
+
+    tokenizer = AutoTokenizer.from_pretrained(config.model_path, trust_remote_code=True)
+    tokenizer.pad_token = tokenizer.eos_token
+    model.config.use_cache = False
+
+    peft_config = LoraConfig(
+        r=model_config.lora_r,
+        lora_alpha=model_config.lora_alpha,
+        target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "up_proj", "down_proj", "gate_proj"],
+        task_type="CAUSAL_LM",
+        lora_dropout=model_config.lora_dropout,
+    )
+
+    # --- Trainer ---
+    trainer = SelfDistillTrainer(
+        args=config,
+        model=model,
+        peft_config=peft_config,
+        reward_funcs=reward_functions,
+        train_dataset=train_set,
+        processing_class=tokenizer,
+        sd_top_k_cache=config.sd_top_k_cache,
+        sd_lambda=config.sd_lambda,
+        sd_use_mc=config.sd_use_mc,
+    )
+
+    if config.save_steps % config.num_iterations != 0:
+        warnings.warn(
+            f"save_steps ({config.save_steps}) is not divisible by num_iterations "
+            f"({config.num_iterations})."
+        )
+
+    trainer.train()
+
+
+if __name__ == "__main__":
+    parser = TrlParser((SelfDistillConfig, ModelConfig))
+    config, model_config = parser.parse_args_and_config()
+    main(config=config, model_config=model_config)

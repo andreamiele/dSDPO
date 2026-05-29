@@ -469,7 +469,7 @@ class DiffuGRPOTrainer(GRPOTrainer):
                 old_per_token_logps = self._get_per_token_logps(
                     self.model, prompt_completion_ids_expanded, logits_to_keep, mask_seeds
                 )
-                all_old_per_token_logps = old_per_token_logps
+                all_old_per_token_logps = old_per_token_logps       # shape: [μ, B, L_c]
             else:
                 old_per_token_logps = None
 
@@ -480,7 +480,7 @@ class DiffuGRPOTrainer(GRPOTrainer):
                     ref_per_token_logps = self._get_per_token_logps(
                         self.model, prompt_completion_ids_expanded, logits_to_keep, mask_seeds
                     )
-                    all_ref_per_token_logps = ref_per_token_logps
+                    all_ref_per_token_logps = ref_per_token_logps   # shape: [μ, B, L_c]
 
         completions_text = self.processing_class.batch_decode(completion_ids, skip_special_tokens=True)
         if is_conversational(inputs[0]):
