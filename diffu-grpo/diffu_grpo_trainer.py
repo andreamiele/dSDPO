@@ -443,7 +443,10 @@ class DiffuGRPOTrainer(GRPOTrainer):
         completion_ids = prompt_completion_ids[:, prompt_length:]
 
         # Mask everything after the first EOS token
+        
+        # shape: [batch_size, gen_length], bool tensor indicating where EOS tokens are located
         is_eos = completion_ids == self.processing_class.eos_token_id
+
         eos_idx = torch.full((is_eos.size(0),), is_eos.size(1), dtype=torch.long, device=device)
         eos_idx[is_eos.any(dim=1)] = is_eos.int().argmax(dim=1)[is_eos.any(dim=1)]
         sequence_indices = torch.arange(is_eos.size(1), device=device).expand(is_eos.size(0), -1)
