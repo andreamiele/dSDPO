@@ -468,7 +468,7 @@ class DiffuGRPOTrainer(GRPOTrainer):
                 # repeat prompt completion ids self.num_iterations times
                 prompt_completion_ids_expanded = prompt_completion_ids.unsqueeze(0).expand(
                     self.num_iterations, -1, -1
-                )
+                )           # shape: [num_iterations, batch_size, seq_len]
                 old_per_token_logps = self._get_per_token_logps(
                     self.model, prompt_completion_ids_expanded, logits_to_keep, mask_seeds
                 )
