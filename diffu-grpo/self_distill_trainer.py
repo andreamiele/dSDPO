@@ -11,7 +11,7 @@ Core idea:
   advantage) contribute to training. The teacher requires zero extra forwards beyond
   rollout: every p_i^com is a cached output of the rollout's forward pass.
 
-Monte Carlo (MC) variant (Eq. 5, default):
+Monte Carlo (MC) variant:
   Sample one diffusion step t per rollout. Run ONE gradient-enabled forward on
   trajectory_states[t], matching the NFE cost of wd1 / standard GRPO. Scale loss
   by T (the total number of steps) to preserve the unbiased expectation.
@@ -57,8 +57,7 @@ class SelfDistillTrainer(GRPOTrainer):
     Self-Distillation Trainer for Masked Diffusion Language Models.
 
     Inherits directly from GRPOTrainer (TRL) and overrides generation and loss
-    with a trajectory-internal KL distillation objective.  Does NOT use the
-    random-prompt-masking / per-token-logp machinery from DiffuGRPOTrainer.
+    with a trajectory-internal KL distillation objective.
 
     New arguments (passed via DiffuGRPOConfig or sub-classed config):
         sd_top_k_cache (int): Top-K logits to cache for commitment softmax (default 32).
@@ -197,7 +196,7 @@ class SelfDistillTrainer(GRPOTrainer):
             The code-step index at which each completion position was committed.
             Positions never committed (shouldn't happen) are left as -1.
         """
-        with torch.cuda.amp.autocast(enabled=True):
+        with torch.amp.autocast('cuda', enabled=True):
             bs = prompt.shape[0]
             dtype = model.dtype
             prompt_len = prompt.shape[1]
@@ -236,7 +235,7 @@ class SelfDistillTrainer(GRPOTrainer):
                     torch.cuda.empty_cache()
                     mask_index = x == mask_id
 
-                    with torch.cuda.amp.autocast(enabled=self.args.fp16):
+                    with torch.amp.autocast('cuda', enabled=self.args.fp16):
                         # --- Forward pass (same as parent generate) ---
                         if cfg_scale > 0.0:
                             prompt_position = torch.arange(seq_len, device=device) < prompt_len
@@ -353,30 +352,34 @@ class SelfDistillTrainer(GRPOTrainer):
             all_commit_idx = []
             all_commit_steps = []
 
-            for i in range(0, prompt_ids.size(0), generation_batch_size):
-                end_i = min(i + generation_batch_size, prompt_ids.size(0))
-                batch_prompt_ids = prompt_ids[i:end_i]
+            # Generation needs no gradients; the SD loss re-runs ONE forward with grad
+            # in _sd_loss_at_step. Without no_grad here, PyTorch retains activations for
+            # all T denoising steps (~T * 340 MB for 8B model), causing OOM.
+            with torch.no_grad():
+                for i in range(0, prompt_ids.size(0), generation_batch_size):
+                    end_i = min(i + generation_batch_size, prompt_ids.size(0))
+                    batch_prompt_ids = prompt_ids[i:end_i]
 
-                final_ids, traj_states, c_vals, c_idx, c_steps = self.generate_with_trajectory(
-                    model=unwrapped_model,
-                    prompt=batch_prompt_ids,
-                    steps=steps,
-                    gen_length=gen_length,
-                    block_length=block_length,
-                    temperature=temperature,
-                    cfg_scale=cfg_scale,
-                    remasking=self.args.remasking,
-                    mask_id=self.args.mask_id,
-                    top_k_cache=self.sd_top_k_cache,
-                )
-                all_final_ids.append(final_ids)
-                all_traj_states.append(traj_states)   # [T+1, bs_i, seq_len]
-                all_commit_vals.append(c_vals)         # [bs_i, gen_len, top_k]
-                all_commit_idx.append(c_idx)
-                all_commit_steps.append(c_steps)       # [bs_i, gen_len]
+                    final_ids, traj_states, c_vals, c_idx, c_steps = self.generate_with_trajectory(
+                        model=unwrapped_model,
+                        prompt=batch_prompt_ids,
+                        steps=steps,
+                        gen_length=gen_length,
+                        block_length=block_length,
+                        temperature=temperature,
+                        cfg_scale=cfg_scale,
+                        remasking=self.args.remasking,
+                        mask_id=self.args.mask_id,
+                        top_k_cache=self.sd_top_k_cache,
+                    )
+                    all_final_ids.append(final_ids)
+                    all_traj_states.append(traj_states)   # [T+1, bs_i, seq_len]
+                    all_commit_vals.append(c_vals)         # [bs_i, gen_len, top_k]
+                    all_commit_idx.append(c_idx)
+                    all_commit_steps.append(c_steps)       # [bs_i, gen_len]
 
-                del batch_prompt_ids
-                torch.cuda.empty_cache()
+                    del batch_prompt_ids
+                    torch.cuda.empty_cache()
 
         prompt_completion_ids = torch.cat(all_final_ids, dim=0)   # [bs, seq_len]
         # Trajectory: cat along batch dim for each time step
@@ -626,13 +629,18 @@ class SelfDistillTrainer(GRPOTrainer):
         )  # [bs, gen_len]
 
         if not valid_mask.any():
-            return torch.tensor(0.0, device=device, requires_grad=True)
+            # Must stay in the computation graph so DDP can all-reduce zero gradients.
+            # A disconnected tensor here causes one rank to skip backward while the
+            # other computes real gradients, hanging the NCCL ALLREDUCE indefinitely.
+            return student_log_softmax.sum() * 0.0
 
-        # --- Approximate KL using top-K teacher ---
-        # KL(p_teacher || p_student) ≈ sum_{top-K} p_teacher(v) * (log p_teacher(v) - log p_student(v))
-        top_k = commit_softmax_values.shape[-1]
-        teacher_probs = commit_softmax_values.float()          # [bs, gen_len, top_k]
-        teacher_log_probs = torch.log(teacher_probs.clamp(min=1e-10))
+        # --- KL(student || teacher) using top-K teacher approximation ---
+        # True KL(p_s || p_t) = sum_v p_s(v) * (log p_s(v) - log p_t(v))
+        # Approximation: sum only over teacher's top-K support.
+        # Error comes from positions where p_t is negligible (outside top-K)
+        # but p_s has mass — acceptable when student tracks teacher during training.
+        teacher_probs = commit_softmax_values.float()                    # [bs, gen_len, top_k]
+        teacher_log_probs = torch.log(teacher_probs.clamp(min=1e-10))   # [bs, gen_len, top_k]
 
         # Gather student log-probs at teacher's top-K token positions
         student_log_probs_topk = torch.gather(
@@ -641,10 +649,11 @@ class SelfDistillTrainer(GRPOTrainer):
             index=commit_softmax_indices,     # [bs, gen_len, top_k]
         )  # [bs, gen_len, top_k]
 
-        # Per-position KL (top-K approximation)
+        # Weight by student probs (not teacher probs) — this is KL(student || teacher)
+        student_probs_topk = student_log_probs_topk.exp()               # [bs, gen_len, top_k]
         kl_per_position = (
-            teacher_probs * (teacher_log_probs - student_log_probs_topk)
-        ).sum(dim=-1)  # [bs, gen_len], non-negative
+            student_probs_topk * (student_log_probs_topk - teacher_log_probs)
+        ).sum(dim=-1)  # [bs, gen_len]
 
         # --- Advantage weighting (group-relative, Eq. 6 variant) ---
         # Positive advantage: consistency push (pull student toward teacher).
