@@ -246,34 +246,36 @@ class SelfDistillTrainer(GRPOTrainer):
                             logits, un_logits = torch.chunk(logits, 2, dim=0)
                             logits = un_logits + (cfg_scale + 1) * (logits - un_logits)
                         else:
-                            logits = model(x).logits  # [bs, seq_len, vocab]
+                            logits = model(x).logits  # [bs, seq_len, V]
 
                         # Commitment softmax for completion positions (before committing)
                         # p_i^com = softmax(logits[:, prompt_len+i, :]) at this step
-                        completion_logits = logits[:, prompt_len:, :].float()   # [bs, gen_len, V]
-                        completion_softmax = F.softmax(completion_logits, dim=-1)
+                        completion_logits = logits[:, prompt_len:, :].float()       # [bs, gen_len, V]
+                        completion_softmax = F.softmax(completion_logits, dim=-1)   # [bs, gen_len, V]
 
                         # --- Sampling (identical to parent) ---
                         logits_with_noise = self.add_gumbel_noise(
                             logits, temperature=temperature, dtype=dtype
-                        )
-                        x0 = torch.argmax(logits_with_noise, dim=-1)
+                        )                                                   # [bs, seq_len, V]
+                        x0 = torch.argmax(logits_with_noise, dim=-1)        # [bs, seq_len]
                         del logits_with_noise
 
                         if remasking == "low_confidence":
-                            p = F.softmax(logits.to(dtype), dim=-1)
-                            x0_p = torch.gather(p, dim=-1, index=x0.unsqueeze(-1)).squeeze(-1)
+                            p = F.softmax(logits.to(dtype), dim=-1)         # [bs, seq_len, V]
+                            x0_p = torch.gather(p, dim=-1, index=x0.unsqueeze(-1)).squeeze(-1)  # [bs, seq_len], prob of sampled token
                         elif remasking == "random":
                             x0_p = torch.rand(x0.shape, device=device)
                         else:
                             raise NotImplementedError(remasking)
 
+                        # get confidence at masked positions only
                         x0_p[:, end_idx:] = -np.inf
                         x0 = torch.where(mask_index, x0, x)
                         confidence = torch.where(
                             mask_index, x0_p, torch.full_like(x0_p, -np.inf)
                         )
 
+                        # Determine which tokens to transfer from x0 to x based on confidence and num_transfer_tokens
                         transfer_index = torch.zeros_like(x0, dtype=torch.bool)
                         for j in range(bs):
                             num_tokens = num_transfer_tokens[j, i].item()
@@ -293,10 +295,12 @@ class SelfDistillTrainer(GRPOTrainer):
                             for b in range(bs):
                                 pos = completion_transfer[b].nonzero(as_tuple=True)[0]
                                 if len(pos) > 0:
-                                    commit_softmax_values[b, pos] = topk_vals[b, pos]
-                                    commit_softmax_indices[b, pos] = topk_idx[b, pos]
-                                    commit_steps[b, pos] = global_step
+                                    commit_softmax_values[b, pos] = topk_vals[b, pos]   # Cache top-K softmax values for these positions
+                                    commit_softmax_indices[b, pos] = topk_idx[b, pos]   # Cache top-K indices for these positions
+                                    commit_steps[b, pos] = global_step              # Cache the step at which these positions are committed 
 
+                        # Update x with sampled tokens at transfer_index positions
+                        # then go to next step of diffusion process
                         x[transfer_index] = x0[transfer_index]
                         del x0, confidence, transfer_index
 
@@ -354,7 +358,7 @@ class SelfDistillTrainer(GRPOTrainer):
 
             # Generation needs no gradients; the SD loss re-runs ONE forward with grad
             # in _sd_loss_at_step. Without no_grad here, PyTorch retains activations for
-            # all T denoising steps (~T * 340 MB for 8B model), causing OOM.
+            # all T denoising steps (~T * 340 MB for 8B model).
             with torch.no_grad():
                 for i in range(0, prompt_ids.size(0), generation_batch_size):
                     end_i = min(i + generation_batch_size, prompt_ids.size(0))
@@ -372,16 +376,17 @@ class SelfDistillTrainer(GRPOTrainer):
                         mask_id=self.args.mask_id,
                         top_k_cache=self.sd_top_k_cache,
                     )
-                    all_final_ids.append(final_ids)
-                    all_traj_states.append(traj_states)   # [T+1, bs_i, seq_len]
-                    all_commit_vals.append(c_vals)         # [bs_i, gen_len, top_k]
-                    all_commit_idx.append(c_idx)
-                    all_commit_steps.append(c_steps)       # [bs_i, gen_len]
+                    all_final_ids.append(final_ids)         # [bs_i, seq_len]
+                    all_traj_states.append(traj_states)     # [T+1, bs_i, seq_len]
+                    all_commit_vals.append(c_vals)          # [bs_i, gen_len, top_k]
+                    all_commit_idx.append(c_idx)            # [bs_i, gen_len, top_k]
+                    all_commit_steps.append(c_steps)        # [bs_i, gen_len]
 
                     del batch_prompt_ids
                     torch.cuda.empty_cache()
 
         prompt_completion_ids = torch.cat(all_final_ids, dim=0)   # [bs, seq_len]
+
         # Trajectory: cat along batch dim for each time step
         # all_traj_states[i] has shape [T+1, bs_i, seq_len]; cat on dim=1
         trajectory_states = torch.cat(all_traj_states, dim=1)     # [T+1, bs, seq_len]
@@ -459,7 +464,7 @@ class SelfDistillTrainer(GRPOTrainer):
             self.accelerator.process_index * len(prompts),
             (self.accelerator.process_index + 1) * len(prompts),
         )
-        advantages = advantages[process_slice]
+        advantages = advantages[process_slice]                  # [bs]
 
         # ---------- Logging ----------
         mode = "eval" if self.control.should_evaluate else "train"
@@ -519,7 +524,7 @@ class SelfDistillTrainer(GRPOTrainer):
         }
 
     # ------------------------------------------------------------------
-    # Self-distillation loss (MC variant, Eq. 5)
+    # Self-distillation loss (MC variant)
     # ------------------------------------------------------------------
 
     @profiling_decorator
@@ -528,8 +533,8 @@ class SelfDistillTrainer(GRPOTrainer):
         Monte Carlo trajectory-internal self-distillation loss.
 
         For each rollout:
-          1. Sample one diffusion step t ~ U{0, T-1}.
-          2. Run ONE gradient-enabled forward on trajectory_states[t] (the state
+          1. Sample one diffusion step t_b ~ U{0, T-1} independently per sample.
+          2. Run ONE gradient-enabled forward on trajectory_states[t_b, b] (the state
              BEFORE denoising step t, i.e. y^{t+1} in paper notation).
           3. For every completion position i that:
                - is still masked at trajectory_states[t]   (commit_steps[i] > t)
@@ -555,10 +560,11 @@ class SelfDistillTrainer(GRPOTrainer):
         T = trajectory_states.shape[0] - 1   # total number of denoising steps
         bs, gen_len = commit_steps.shape
         prompt_len = prompt_ids.shape[1]
+        device = prompt_ids.device
 
-        # --- Sample one step t for MC reduction ---
+        # --- Sample one t per sample for MC reduction (lower variance, same cost) ---
         if self.sd_use_mc:
-            t_sampled = torch.randint(0, T, (1,)).item()
+            t_sampled = torch.randint(0, T, (bs,), device=device)  # [bs]
         else:
             # Full sum over all t (expensive, for ablation only)
             t_sampled = None
@@ -572,11 +578,12 @@ class SelfDistillTrainer(GRPOTrainer):
             loss = loss * T
         else:
             # Sum over all steps (no MC) — O(T) forwards with gradients
-            total_loss = torch.tensor(0.0, device=prompt_ids.device, requires_grad=True)
-            for t in range(T):
+            total_loss = torch.tensor(0.0, device=device, requires_grad=True)
+            for t_val in range(T):
+                t_vec = torch.full((bs,), t_val, device=device)
                 total_loss = total_loss + self._sd_loss_at_step(
                     model, trajectory_states, commit_softmax_values, commit_softmax_indices,
-                    commit_steps, completion_mask, advantages, prompt_len, t
+                    commit_steps, completion_mask, advantages, prompt_len, t_vec
                 )
             loss = total_loss
 
@@ -598,23 +605,23 @@ class SelfDistillTrainer(GRPOTrainer):
         completion_mask,       # [bs, gen_len]
         advantages,            # [bs]
         prompt_len: int,
-        t: int,
+        t: torch.Tensor,       # [bs] — per-sample step index
     ) -> torch.Tensor:
         """
-        Compute the self-distillation KL loss for a single sampled step t.
+        Compute the self-distillation KL loss for per-sample sampled steps t.
 
-        trajectory_states[t] is the state y^{t+1} in paper notation — the state
-        BEFORE denoising step t runs (i.e. position i is still masked if commit_steps[i] > t).
+        trajectory_states[t[b], b] is the state y^{t+1} in paper notation — the state
+        BEFORE denoising step t[b] runs (i.e. position i is still masked if commit_steps[b,i] > t[b]).
 
         Valid positions: still masked at this state AND teacher exists.
-          valid_mask[b, i] = (commit_steps[b, i] > t) & (commit_steps[b, i] >= 0)
+          valid_mask[b, i] = (commit_steps[b, i] > t[b]) & (commit_steps[b, i] >= 0)
                              & completion_mask[b, i]
         """
         device = trajectory_states.device
         bs, gen_len = commit_steps.shape
 
-        # State before step t: trajectory_states[t]
-        state = trajectory_states[t]  # [bs, seq_len]
+        # Gather per-sample state: state[b] = trajectory_states[t[b], b]
+        state = trajectory_states[t, torch.arange(bs, device=device)]  # [bs, seq_len]
 
         # Forward with gradients
         logits = model(state).logits  # [bs, seq_len, vocab]
@@ -623,9 +630,9 @@ class SelfDistillTrainer(GRPOTrainer):
 
         # Valid positions: masked at this step, teacher available
         valid_mask = (
-            (commit_steps > t)          # still masked at trajectory_states[t]
-            & (commit_steps >= 0)       # teacher exists (was committed at some step)
-            & completion_mask.bool()    # within actual completion length
+            (commit_steps > t.unsqueeze(1))  # [bs,1] broadcast: still masked at t[b]
+            & (commit_steps >= 0)            # teacher exists (was committed at some step)
+            & completion_mask.bool()         # within actual completion length
         )  # [bs, gen_len]
 
         if not valid_mask.any():
@@ -639,8 +646,8 @@ class SelfDistillTrainer(GRPOTrainer):
         # Approximation: sum only over teacher's top-K support.
         # Error comes from positions where p_t is negligible (outside top-K)
         # but p_s has mass — acceptable when student tracks teacher during training.
-        teacher_probs = commit_softmax_values.float()                    # [bs, gen_len, top_k]
-        teacher_log_probs = torch.log(teacher_probs.clamp(min=1e-10))   # [bs, gen_len, top_k]
+        teacher_probs = commit_softmax_values.float()                       # [bs, gen_len, top_k]
+        teacher_log_probs = torch.log(teacher_probs.clamp(min=1e-10))       # [bs, gen_len, top_k]
 
         # Gather student log-probs at teacher's top-K token positions
         student_log_probs_topk = torch.gather(
