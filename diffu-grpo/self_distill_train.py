@@ -125,12 +125,14 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
     # --- Model & tokenizer ---
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    bnb_config = BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_use_double_quant=True,
-        bnb_4bit_quant_type="nf4",
-        bnb_4bit_compute_dtype=torch.bfloat16,
-    )
+    bnb_config = None
+    if model_config.load_in_4bit:
+        bnb_config = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.bfloat16,
+        )
 
     model = AutoModel.from_pretrained(
         config.model_path,
