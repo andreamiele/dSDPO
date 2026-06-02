@@ -540,7 +540,7 @@ class SelfDistillTrainer(GRPOTrainer):
                - is still masked at trajectory_states[t]   (commit_steps[i] > t)
                - has a valid commitment teacher             (commit_steps[i] >= 0)
              compute KL(student_pred_i || sg[p_i^com]).
-          4. Weight by group-relative advantage and average. Scale by T (MC correction).
+          4. Weight by group-relative advantage and average.
 
         Gradient signal is dense: at each sampled t, all still-masked positions
         contribute, placing more signal on early decisions (many positions masked).
@@ -575,7 +575,11 @@ class SelfDistillTrainer(GRPOTrainer):
                 commit_steps, completion_mask, advantages, prompt_len, t_sampled
             )
             # MC correction: multiply by T to keep expectation unbiased
-            loss = loss * T
+            # loss = loss * T
+
+            # No T scaling: optimizing the mean per-step KL (E_t[loss_t]) rather than
+            # the sum. Both have identical gradient direction; the mean is numerically
+            # stable and lr-tunable without T-dependent blowup (T can be 128+).
         else:
             # Sum over all steps (no MC) — O(T) forwards with gradients
             total_loss = torch.tensor(0.0, device=device, requires_grad=True)
@@ -585,7 +589,8 @@ class SelfDistillTrainer(GRPOTrainer):
                     model, trajectory_states, commit_softmax_values, commit_softmax_indices,
                     commit_steps, completion_mask, advantages, prompt_len, t_vec
                 )
-            loss = total_loss
+            # loss = total_loss
+            loss = total_loss / T  # Average over steps to keep scale consistent
 
         # --- Logging ---
         mode = "eval" if self.control.should_evaluate else "train"
@@ -662,11 +667,10 @@ class SelfDistillTrainer(GRPOTrainer):
             student_probs_topk * (student_log_probs_topk - teacher_log_probs)
         ).sum(dim=-1)  # [bs, gen_len]
 
-        # --- Advantage weighting (group-relative, Eq. 6 variant) ---
-        # Positive advantage: consistency push (pull student toward teacher).
-        # Negative advantage: anti-consistency push (push away). This matches
-        # the "Group-relative weighting" variant in Section 6.
-        adv_weight = advantages.float()  # [bs]
+        # --- Advantage weighting (group-relative) ---
+        # Instead of using binary 0/1 weighting on positions, weight the KL at each position by the sample's group-relative advantage.
+        # But not with negative advantages.
+        adv_weight = advantages.float().clamp(min=0)
 
         kl_weighted = kl_per_position * adv_weight.unsqueeze(1)  # [bs, gen_len]
 
