@@ -450,13 +450,24 @@ class SelfDistillTrainer(GRPOTrainer):
         rewards_per_func = gather(rewards_per_func)
         rewards = (rewards_per_func * self.reward_weights.to(device).unsqueeze(0)).nansum(dim=1)
 
-        # ---------- Group-relative advantages ----------
-        mean_grouped = rewards.view(-1, self.num_generations).mean(dim=1)
-        std_grouped = rewards.view(-1, self.num_generations).std(dim=1)
-        mean_grouped = mean_grouped.repeat_interleave(self.num_generations, dim=0)
-        std_grouped = std_grouped.repeat_interleave(self.num_generations, dim=0)
-        advantages = (rewards - mean_grouped) / (std_grouped + 1e-8)
+        # ---------- Correctness-only reward for distillation weighting ----------
+        # Find the correctness reward function (binary 0/1). If none has "correctness"
+        # in its name (e.g. single-reward tasks like countdown/sudoku), fall back to
+        # the composite reward as it is already purely correctness.
+        correctness_idx = None
+        for i, rf in enumerate(self.reward_funcs):
+            fname = rf.__name__ if not isinstance(rf, nn.Module) else rf.config._name_or_path
+            if "correctness" in fname:
+                correctness_idx = i
+                break
+        if correctness_idx is not None:
+            correctness_rewards = rewards_per_func[:, correctness_idx]
+        else:
+            correctness_rewards = rewards  # single-reward task, already correctness
 
+        # For logging only
+        std_grouped = rewards.view(-1, self.num_generations).std(dim=1)
+        std_grouped = std_grouped.repeat_interleave(self.num_generations, dim=0)
         zero_std_count = (std_grouped < 1e-6).sum().item()
         zero_std_ratio = zero_std_count / std_grouped.size(0) if std_grouped.size(0) > 0 else 0.0
 
@@ -464,7 +475,7 @@ class SelfDistillTrainer(GRPOTrainer):
             self.accelerator.process_index * len(prompts),
             (self.accelerator.process_index + 1) * len(prompts),
         )
-        advantages = advantages[process_slice]                  # [bs]
+        correctness_rewards = correctness_rewards[process_slice]  # [bs]
 
         # ---------- Logging ----------
         mode = "eval" if self.control.should_evaluate else "train"
@@ -515,7 +526,7 @@ class SelfDistillTrainer(GRPOTrainer):
             "prompt_mask": prompt_mask,
             "completion_ids": completion_ids,
             "completion_mask": completion_mask,
-            "advantages": advantages,                           # [bs]
+            "correctness_rewards": correctness_rewards,         # [bs]
             # Trajectory data for self-distillation
             "trajectory_states": trajectory_states,            # [T+1, bs, seq_len]
             "commit_softmax_values": commit_softmax_values,    # [bs, gen_len, top_k]
@@ -548,9 +559,9 @@ class SelfDistillTrainer(GRPOTrainer):
         if return_outputs:
             raise ValueError("SelfDistillTrainer does not support returning outputs")
 
-        prompt_ids = inputs["prompt_ids"]            # [bs, prompt_len]
-        completion_mask = inputs["completion_mask"]  # [bs, gen_len]
-        advantages = inputs["advantages"]            # [bs]
+        prompt_ids = inputs["prompt_ids"]                          # [bs, prompt_len]
+        completion_mask = inputs["completion_mask"]              # [bs, gen_len]
+        correctness_rewards = inputs["correctness_rewards"]      # [bs], binary 0/1
 
         trajectory_states = inputs["trajectory_states"]          # [T+1, bs, seq_len]
         commit_softmax_values = inputs["commit_softmax_values"]  # [bs, gen_len, top_k]
@@ -572,7 +583,7 @@ class SelfDistillTrainer(GRPOTrainer):
         if t_sampled is not None:
             loss = self._sd_loss_at_step(
                 model, trajectory_states, commit_softmax_values, commit_softmax_indices,
-                commit_steps, completion_mask, advantages, prompt_len, t_sampled
+                commit_steps, completion_mask, correctness_rewards, prompt_len, t_sampled
             )
             # MC correction: multiply by T to keep expectation unbiased
             # loss = loss * T
@@ -587,7 +598,7 @@ class SelfDistillTrainer(GRPOTrainer):
                 t_vec = torch.full((bs,), t_val, device=device)
                 total_loss = total_loss + self._sd_loss_at_step(
                     model, trajectory_states, commit_softmax_values, commit_softmax_indices,
-                    commit_steps, completion_mask, advantages, prompt_len, t_vec
+                    commit_steps, completion_mask, correctness_rewards, prompt_len, t_vec
                 )
             # loss = total_loss
             loss = total_loss / T  # Average over steps to keep scale consistent
@@ -603,14 +614,14 @@ class SelfDistillTrainer(GRPOTrainer):
     def _sd_loss_at_step(
         self,
         model,
-        trajectory_states,    # [T+1, bs, seq_len]
-        commit_softmax_values, # [bs, gen_len, top_k]
-        commit_softmax_indices,# [bs, gen_len, top_k]
-        commit_steps,          # [bs, gen_len]
-        completion_mask,       # [bs, gen_len]
-        advantages,            # [bs]
+        trajectory_states,      # [T+1, bs, seq_len]
+        commit_softmax_values,  # [bs, gen_len, top_k]
+        commit_softmax_indices, # [bs, gen_len, top_k]
+        commit_steps,           # [bs, gen_len]
+        completion_mask,        # [bs, gen_len]
+        correctness_rewards,    # [bs], binary 0/1
         prompt_len: int,
-        t: torch.Tensor,       # [bs] — per-sample step index
+        t: torch.Tensor,        # [bs] — per-sample step index
     ) -> torch.Tensor:
         """
         Compute the self-distillation KL loss for per-sample sampled steps t.
@@ -667,12 +678,9 @@ class SelfDistillTrainer(GRPOTrainer):
             student_probs_topk * (student_log_probs_topk - teacher_log_probs)
         ).sum(dim=-1)  # [bs, gen_len]
 
-        # --- Advantage weighting (group-relative) ---
-        # Instead of using binary 0/1 weighting on positions, weight the KL at each position by the sample's group-relative advantage.
-        # But not with negative advantages.
-        adv_weight = advantages.float().clamp(min=0)
-
-        kl_weighted = kl_per_position * adv_weight.unsqueeze(1)  # [bs, gen_len]
+        # --- Raw correctness weighting ---
+        # Only distill from rollouts the model got correct (reward=2); ignore wrong ones (reward=0).
+        kl_weighted = kl_per_position * correctness_rewards.float().unsqueeze(1)  # [bs, gen_len]
 
         # Mask and normalize
         kl_masked = kl_weighted * valid_mask.float()
