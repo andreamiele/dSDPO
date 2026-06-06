@@ -551,10 +551,12 @@ class SelfDistillTrainer(GRPOTrainer):
                - is still masked at trajectory_states[t]   (commit_steps[i] > t)
                - has a valid commitment teacher             (commit_steps[i] >= 0)
              compute KL(student_pred_i || sg[p_i^com]).
-          4. Weight by group-relative advantage and average.
+          4. Weight by raw correctness reward (2.0 correct, 0.0 wrong) and average.
+             Only correct rollouts contribute to the distillation loss.
 
         Gradient signal is dense: at each sampled t, all still-masked positions
-        contribute, placing more signal on early decisions (many positions masked).
+        of correct rollouts contribute, placing more signal on early decisions
+        (many positions masked).
         """
         if return_outputs:
             raise ValueError("SelfDistillTrainer does not support returning outputs")
