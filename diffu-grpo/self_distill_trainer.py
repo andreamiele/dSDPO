@@ -575,6 +575,10 @@ class SelfDistillTrainer(GRPOTrainer):
         prompt_len = prompt_ids.shape[1]
         device = prompt_ids.device
 
+        block_length = self.args.block_length
+        num_blocks = max(1, gen_len // block_length)
+        steps_per_block = max(1, T // num_blocks)
+
         # --- Sample one t per sample for MC reduction (lower variance, same cost) ---
         if self.sd_use_mc:
             t_sampled = torch.randint(0, T, (bs,), device=device)  # [bs]
@@ -585,7 +589,8 @@ class SelfDistillTrainer(GRPOTrainer):
         if t_sampled is not None:
             loss = self._sd_loss_at_step(
                 model, trajectory_states, commit_softmax_values, commit_softmax_indices,
-                commit_steps, completion_mask, correctness_rewards, prompt_len, t_sampled
+                commit_steps, completion_mask, correctness_rewards, prompt_len, t_sampled,
+                steps_per_block, block_length,
             )
             # MC correction: multiply by T to keep expectation unbiased
             # loss = loss * T
@@ -600,7 +605,8 @@ class SelfDistillTrainer(GRPOTrainer):
                 t_vec = torch.full((bs,), t_val, device=device)
                 total_loss = total_loss + self._sd_loss_at_step(
                     model, trajectory_states, commit_softmax_values, commit_softmax_indices,
-                    commit_steps, completion_mask, correctness_rewards, prompt_len, t_vec
+                    commit_steps, completion_mask, correctness_rewards, prompt_len, t_vec,
+                    steps_per_block, block_length,
                 )
             # loss = total_loss
             loss = total_loss / T  # Average over steps to keep scale consistent
@@ -624,6 +630,8 @@ class SelfDistillTrainer(GRPOTrainer):
         correctness_rewards,    # [bs], binary 0/1
         prompt_len: int,
         t: torch.Tensor,        # [bs] — per-sample step index
+        steps_per_block: int,   # steps allocated per block
+        block_length: int,      # tokens per block
     ) -> torch.Tensor:
         """
         Compute the self-distillation KL loss for per-sample sampled steps t.
@@ -631,9 +639,15 @@ class SelfDistillTrainer(GRPOTrainer):
         trajectory_states[t[b], b] is the state y^{t+1} in paper notation — the state
         BEFORE denoising step t[b] runs (i.e. position i is still masked if commit_steps[b,i] > t[b]).
 
-        Valid positions: still masked at this state AND teacher exists.
-          valid_mask[b, i] = (commit_steps[b, i] > t[b]) & (commit_steps[b, i] >= 0)
+        Valid positions: still masked at this step, teacher exists, AND in the same block as t.
+        Cross-block distillation is excluded because when t is in block k, positions in block k+1+
+        are all-MASK in trajectory_states[t], so the student context (no info about future blocks)
+        is severely mismatched from the teacher context (all prior blocks fully committed).
+
+          valid_mask[b, i] = (commit_steps[b, i] > t[b])
+                             & (commit_steps[b, i] >= 0)
                              & completion_mask[b, i]
+                             & (block(i) == block(t[b]))
         """
         device = trajectory_states.device
         bs, gen_len = commit_steps.shape
@@ -646,11 +660,21 @@ class SelfDistillTrainer(GRPOTrainer):
         completion_logits = logits[:, prompt_len:, :].float()  # [bs, gen_len, vocab]
         student_log_softmax = F.log_softmax(completion_logits, dim=-1)  # [bs, gen_len, vocab]
 
-        # Valid positions: masked at this step, teacher available
+        # Which block does each sampled step t belong to?
+        t_block = t // steps_per_block  # [bs]
+
+        # Which block does each completion position belong to?
+        pos_block = torch.arange(gen_len, device=device) // block_length  # [gen_len]
+
+        # Restrict to positions in the same block as t: avoids cross-block context mismatch
+        same_block = (pos_block.unsqueeze(0) == t_block.unsqueeze(1))  # [bs, gen_len]
+
+        # Valid positions: masked at this step, teacher available, same block as t
         valid_mask = (
             (commit_steps > t.unsqueeze(1))  # [bs,1] broadcast: still masked at t[b]
             & (commit_steps >= 0)            # teacher exists (was committed at some step)
             & completion_mask.bool()         # within actual completion length
+            & same_block                     # same block as sampled step t
         )  # [bs, gen_len]
 
         if not valid_mask.any():
