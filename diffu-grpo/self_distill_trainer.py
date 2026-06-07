@@ -686,7 +686,7 @@ class SelfDistillTrainer(GRPOTrainer):
 
         # Mask and normalize
         kl_masked = kl_weighted * valid_mask.float()
-        num_valid = valid_mask.float().sum().clamp(min=1.0)
+        num_valid = (valid_mask & correctness_rewards.bool().unsqueeze(1)).float().sum().clamp(min=1.0)
         loss = kl_masked.sum() / num_valid
 
         return loss
