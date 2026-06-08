@@ -45,3 +45,7 @@ diffu-grpo/slurm_scripts/
 
 # env
 .env
+
+
+# log pdfs
+log_pdfs/
