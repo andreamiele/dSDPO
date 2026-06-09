@@ -266,7 +266,8 @@ class SelfDistillPGTrainer(GRPOTrainer):
                         # p_i^com = softmax(logits[:, prompt_len+i, :]) at this step
                         completion_logits = logits[:, prompt_len:, :].float()         # [bs, gen_len, V]
                         completion_softmax = F.softmax(completion_logits, dim=-1)     # [bs, gen_len, V]
-                        completion_log_softmax = F.log_softmax(completion_logits, dim=-1)  # [bs, gen_len, V]
+                        # completion_log_softmax = F.log_softmax(completion_logits, dim=-1)  # [bs, gen_len, V]
+                        completion_log_softmax = F.log_softmax(completion_logits.to(torch.float32), dim=-1)
 
                         # --- Sampling (identical to parent) ---
                         logits_with_noise = self.add_gumbel_noise(
@@ -636,7 +637,13 @@ class SelfDistillPGTrainer(GRPOTrainer):
             # T scaling: each MC sample covers ~G/T PG positions on average.
             # Multiplying by T makes the expectation equal the full per-position sum,
             # so pg_lambda is independent of T and comparable to sd_lambda in scale.
-            loss = self.pg_lambda * T * pg_loss + self.sd_lambda * sd_loss
+            # loss = self.pg_lambda * T * pg_loss + self.sd_lambda * sd_loss
+
+            # No T scaling: to keep the two losses more comparable in magnitude and 
+            # allow direct tuning of their relative weight via pg_lambda vs. sd_lambda.  
+            # Still unbiased for any fixed t_sampled distribution, just with higher variance.
+            loss = self.pg_lambda * pg_loss + self.sd_lambda * sd_loss
+
         else:
             # Full sum over all steps — O(T) forwards (ablation only).
             total_pg = torch.tensor(0.0, device=device, requires_grad=True)
@@ -698,8 +705,13 @@ class SelfDistillPGTrainer(GRPOTrainer):
 
         state = trajectory_states[t, torch.arange(bs, device=device)]  # [bs, seq_len]
         logits = model(state).logits                                     # [bs, seq_len, V]
-        completion_logits = logits[:, prompt_len:, :].float()            # [bs, gen_len, V]
-        new_log_softmax = F.log_softmax(completion_logits, dim=-1)       # [bs, gen_len, V]
+        
+        # completion_logits = logits[:, prompt_len:, :].float()            # [bs, gen_len, V]
+        # new_log_softmax = F.log_softmax(completion_logits, dim=-1)       # [bs, gen_len, V]
+
+        completion_logits = logits[:, prompt_len:, :].to(torch.float32) # for numerical stability in softmax, especially when using fp16 precision
+        new_log_softmax = F.log_softmax(completion_logits, dim=-1)
+
 
         t_block   = t // steps_per_block                                          # [bs]
         pos_block = torch.arange(gen_len, device=device) // block_length          # [gen_len]
@@ -715,7 +727,13 @@ class SelfDistillPGTrainer(GRPOTrainer):
                 dim=-1, index=completion_ids.unsqueeze(-1)
             ).squeeze(-1)                                                # [bs, gen_len]
 
-            ratio = (new_logp_token - commit_old_logp).exp()            # [bs, gen_len]
+            # ratio = (new_logp_token - commit_old_logp).exp()            # [bs, gen_len]
+            log_ratio = new_logp_token - commit_old_logp
+            ratio = torch.exp(log_ratio)
+
+            if self.state.global_step < 5:
+                print(f"\n[Step {self.state.global_step}] Max Ratio: {ratio[pg_mask].max().item():.4f}, Min Ratio: {ratio[pg_mask].min().item():.4f}, Mean: {ratio[pg_mask].mean().item():.4f}")
+
             A     = advantages.unsqueeze(1)                             # [bs, 1] broadcast
             surr1 = ratio * A
             surr2 = ratio.clamp(1.0 - self.ppo_clip_range,
