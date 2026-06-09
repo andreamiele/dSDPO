@@ -26,6 +26,8 @@ from trl import TrlParser, ModelConfig
 from peft import LoraConfig
 
 from self_distill_trainer import SelfDistillTrainer
+from self_distill_pg_trainer import SelfDistillPGTrainer
+
 from diffu_grpo_config import DiffuGRPOConfig
 from reward_func import (
     xmlcount_reward_func,
@@ -154,7 +156,8 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
     )
 
     # --- Trainer ---
-    trainer = SelfDistillTrainer(
+    # trainer = SelfDistillTrainer(
+    trainer = SelfDistillPGTrainer(
         args=config,
         model=model,
         peft_config=peft_config,
