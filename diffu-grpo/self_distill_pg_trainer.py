@@ -637,13 +637,7 @@ class SelfDistillPGTrainer(GRPOTrainer):
             # T scaling: each MC sample covers ~G/T PG positions on average.
             # Multiplying by T makes the expectation equal the full per-position sum,
             # so pg_lambda is independent of T and comparable to sd_lambda in scale.
-            # loss = self.pg_lambda * T * pg_loss + self.sd_lambda * sd_loss
-
-            # No T scaling: to keep the two losses more comparable in magnitude and 
-            # allow direct tuning of their relative weight via pg_lambda vs. sd_lambda.  
-            # Still unbiased for any fixed t_sampled distribution, just with higher variance.
-            loss = self.pg_lambda * pg_loss + self.sd_lambda * sd_loss
-
+            loss = self.pg_lambda * T * pg_loss + self.sd_lambda * sd_loss
         else:
             # Full sum over all steps — O(T) forwards (ablation only).
             total_pg = torch.tensor(0.0, device=device, requires_grad=True)
