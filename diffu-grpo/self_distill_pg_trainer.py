@@ -17,6 +17,8 @@ Monte Carlo (MC) variant:
   trajectory_states[t], matching the NFE cost of wd1 / standard GRPO.
 """
 
+from statistics import mode
+
 import numpy as np
 import warnings
 from typing import Any, Callable, Optional, Union
@@ -658,14 +660,21 @@ class SelfDistillPGTrainer(GRPOTrainer):
             loss = self.pg_lambda * total_pg + self.sd_lambda * total_sd
 
         mode = "eval" if self.control.should_evaluate else "train"
-        self._metrics[mode].setdefault("loss/pg", []).append(
-            self.accelerator.gather_for_metrics(pg_loss.detach()).mean().item()
-        )
-        self._metrics[mode].setdefault("loss/sd", []).append(
-            self.accelerator.gather_for_metrics(sd_loss.detach()).mean().item()
-        )
+        # self._metrics[mode].setdefault("loss/pg", []).append(
+        #     self.accelerator.gather_for_metrics(pg_loss.detach()).mean().item()
+        # )
+        # self._metrics[mode].setdefault("loss/sd", []).append(
+        #     self.accelerator.gather_for_metrics(sd_loss.detach()).mean().item()
+        # )
+
         self._metrics[mode].setdefault("advantage_mean", []).append(
             self.accelerator.gather_for_metrics(advantages.detach()).mean().item()
+        )
+        self._metrics[mode].setdefault("loss/pg", []).append(
+            self.accelerator.gather_for_metrics((self.pg_lambda * T * pg_loss).detach()).mean().item()
+        )
+        self._metrics[mode].setdefault("loss/sd", []).append(
+            self.accelerator.gather_for_metrics((self.sd_lambda * sd_loss).detach()).mean().item()
         )
 
         return loss
