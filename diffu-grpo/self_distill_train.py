@@ -85,6 +85,20 @@ class SelfDistillConfig(DiffuGRPOConfig):
             )
         },
     )
+    sd_raw_rewards: bool = field(
+        default=True,
+        metadata={
+            "help": (
+                "Weight V(y^0) on the self-distillation KL. "
+                "True (default, original behaviour): weight by the raw correctness reward "
+                "{0, 2} — non-negative, so only correct rollouts contribute. "
+                "False: weight by group-relative advantages (rewards - group mean), reusing "
+                "the GRPO advantage computation from diffu_grpo_trainer.py. Signed advantages "
+                "let below-average rollouts push the policy away (anti-distillation), which "
+                "counters the entropy/length collapse seen with raw-reward gating."
+            )
+        },
+    )
 
 
 def main(config: SelfDistillConfig, model_config: ModelConfig):
@@ -156,8 +170,7 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
     )
 
     # --- Trainer ---
-    # trainer = SelfDistillTrainer(
-    trainer = SelfDistillPGTrainer(
+    common_kwargs = dict(
         args=config,
         model=model,
         peft_config=peft_config,
@@ -168,6 +181,12 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
         sd_lambda=config.sd_lambda,
         sd_use_mc=config.sd_use_mc,
     )
+    # Switch trainer here:
+    #   SelfDistillTrainer    -> pure trajectory-internal self-distillation
+    #                            (supports sd_raw_rewards: raw correctness vs. advantages).
+    #   SelfDistillPGTrainer  -> GRPO-PG + SD hybrid (does not use sd_raw_rewards).
+    trainer = SelfDistillTrainer(**common_kwargs, sd_raw_rewards=config.sd_raw_rewards)
+    # trainer = SelfDistillPGTrainer(**common_kwargs)
 
     if config.save_steps % config.num_iterations != 0:
         warnings.warn(

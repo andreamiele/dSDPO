@@ -70,3 +70,6 @@ num_iterations: 4
 sd_top_k_cache: 32
 sd_lambda: 1.0
 sd_use_mc: true
+# V(y^0) weight on the SD-KL: true = raw correctness {0,2} (only correct rollouts contribute);
+# false = signed group-relative advantages (below-average rollouts push away / anti-distillation).
+sd_raw_rewards: true

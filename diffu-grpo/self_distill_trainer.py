@@ -64,6 +64,11 @@ class SelfDistillTrainer(GRPOTrainer):
         sd_lambda (float): Weight on self-distillation loss relative to reward signal.
                            Set to 1.0 to use SD loss only (no PPO-clip term).
         sd_use_mc (bool): Use Monte Carlo step sampling (default True, recommended).
+        sd_raw_rewards (bool): Self-distillation weight V(y^0). True (default) weights the KL
+                           by the raw correctness reward {0, 2} (non-negative; only correct
+                           rollouts contribute). False weights by signed group-relative
+                           advantages (rewards - group mean), so below-average rollouts get an
+                           anti-distillation gradient that counters entropy/length collapse.
     """
 
     def __init__(
@@ -81,6 +86,7 @@ class SelfDistillTrainer(GRPOTrainer):
         sd_top_k_cache: int = DEFAULT_TOP_K_CACHE,
         sd_lambda: float = 1.0,
         sd_use_mc: bool = True,
+        sd_raw_rewards: bool = True,
     ):
         super().__init__(
             model=model,
@@ -97,6 +103,7 @@ class SelfDistillTrainer(GRPOTrainer):
         self.sd_top_k_cache = sd_top_k_cache
         self.sd_lambda = sd_lambda
         self.sd_use_mc = sd_use_mc
+        self.sd_raw_rewards = sd_raw_rewards
 
         if self.num_iterations > 1:
             warnings.warn(
@@ -450,6 +457,17 @@ class SelfDistillTrainer(GRPOTrainer):
         rewards_per_func = gather(rewards_per_func)
         rewards = (rewards_per_func * self.reward_weights.to(device).unsqueeze(0)).nansum(dim=1)
 
+        # ---------- Group-relative advantages (reused from diffu_grpo_trainer.py) ----------
+        # Mean-centred GRPO advantage (no std normalisation, matching diffu_grpo_trainer),
+        # computed on the gathered composite reward so each group spans all generations of a
+        # prompt. Used as the signed self-distillation weight V(y^0) when sd_raw_rewards=False.
+        mean_grouped_rewards = (
+            rewards.view(-1, self.num_generations)
+            .mean(dim=1)
+            .repeat_interleave(self.num_generations, dim=0)
+        )
+        advantages = rewards - mean_grouped_rewards  # [total_bs], signed
+
         # ---------- Correctness-only reward for distillation weighting ----------
         # Find the correctness reward function (binary 0/1). If none has "correctness"
         # in its name (e.g. single-reward tasks like countdown/sudoku), fall back to
@@ -476,6 +494,7 @@ class SelfDistillTrainer(GRPOTrainer):
             (self.accelerator.process_index + 1) * len(prompts),
         )
         correctness_rewards = correctness_rewards[process_slice]  # [bs]
+        advantages = advantages[process_slice]  # [bs], signed
 
         # ---------- Logging ----------
         mode = "eval" if self.control.should_evaluate else "train"
@@ -526,7 +545,8 @@ class SelfDistillTrainer(GRPOTrainer):
             "prompt_mask": prompt_mask,
             "completion_ids": completion_ids,
             "completion_mask": completion_mask,
-            "correctness_rewards": correctness_rewards,         # [bs]
+            "correctness_rewards": correctness_rewards,         # [bs], raw correctness {0,2}
+            "advantages": advantages,                           # [bs], signed group-relative
             # Trajectory data for self-distillation
             "trajectory_states": trajectory_states,            # [T+1, bs, seq_len]
             "commit_softmax_values": commit_softmax_values,    # [bs, gen_len, top_k]
@@ -551,11 +571,14 @@ class SelfDistillTrainer(GRPOTrainer):
                - is still masked at trajectory_states[t]   (commit_steps[i] > t)
                - has a valid commitment teacher             (commit_steps[i] >= 0)
              compute KL(student_pred_i || sg[p_i^com]).
-          4. Weight by raw correctness reward (2.0 correct, 0.0 wrong) and average.
-             Only correct rollouts contribute to the distillation loss.
+          4. Weight by V(y^0) and average. With sd_raw_rewards=True this is the raw
+             correctness reward (2.0 correct, 0.0 wrong), so only correct rollouts
+             contribute. With sd_raw_rewards=False it is the signed group-relative
+             advantage, so below-average rollouts contribute a negative (anti-distillation)
+             gradient and all rollouts shape the update.
 
-        Gradient signal is dense: at each sampled t, all still-masked positions
-        of correct rollouts contribute, placing more signal on early decisions
+        Gradient signal is dense: at each sampled t, all still-masked positions of
+        contributing rollouts are used, placing more signal on early decisions
         (many positions masked).
         """
         if return_outputs:
@@ -563,7 +586,13 @@ class SelfDistillTrainer(GRPOTrainer):
 
         prompt_ids = inputs["prompt_ids"]                          # [bs, prompt_len]
         completion_mask = inputs["completion_mask"]              # [bs, gen_len]
-        correctness_rewards = inputs["correctness_rewards"]      # [bs], binary 0/1
+        correctness_rewards = inputs["correctness_rewards"]      # [bs], raw correctness {0,2}
+        advantages = inputs["advantages"]                        # [bs], signed group-relative
+
+        # Self-distillation weight V(y^0): raw correctness {0,2} (non-negative — only correct
+        # rollouts contribute) or signed group-relative advantage (below-average rollouts get
+        # an anti-distillation gradient, the contrastive term that counters collapse).
+        sd_weights = correctness_rewards if self.sd_raw_rewards else advantages
 
         trajectory_states = inputs["trajectory_states"]          # [T+1, bs, seq_len]
         commit_softmax_values = inputs["commit_softmax_values"]  # [bs, gen_len, top_k]
@@ -589,8 +618,8 @@ class SelfDistillTrainer(GRPOTrainer):
         if t_sampled is not None:
             loss = self._sd_loss_at_step(
                 model, trajectory_states, commit_softmax_values, commit_softmax_indices,
-                commit_steps, completion_mask, correctness_rewards, prompt_len, t_sampled,
-                steps_per_block, block_length,
+                commit_steps, completion_mask, sd_weights, prompt_len, t_sampled,
+                steps_per_block, block_length, self.sd_raw_rewards,
             )
             # MC correction: multiply by T to keep expectation unbiased
             # loss = loss * T
@@ -605,8 +634,8 @@ class SelfDistillTrainer(GRPOTrainer):
                 t_vec = torch.full((bs,), t_val, device=device)
                 total_loss = total_loss + self._sd_loss_at_step(
                     model, trajectory_states, commit_softmax_values, commit_softmax_indices,
-                    commit_steps, completion_mask, correctness_rewards, prompt_len, t_vec,
-                    steps_per_block, block_length,
+                    commit_steps, completion_mask, sd_weights, prompt_len, t_vec,
+                    steps_per_block, block_length, self.sd_raw_rewards,
                 )
             # loss = total_loss
             loss = total_loss / T  # Average over steps to keep scale consistent
@@ -615,6 +644,9 @@ class SelfDistillTrainer(GRPOTrainer):
         mode = "eval" if self.control.should_evaluate else "train"
         self._metrics[mode].setdefault("sd_loss", []).append(
             self.accelerator.gather_for_metrics(loss.detach()).mean().item()
+        )
+        self._metrics[mode].setdefault("sd_weight_mean", []).append(
+            self.accelerator.gather_for_metrics(sd_weights.detach().float()).mean().item()
         )
 
         return loss
@@ -627,11 +659,12 @@ class SelfDistillTrainer(GRPOTrainer):
         commit_softmax_indices, # [bs, gen_len, top_k]
         commit_steps,           # [bs, gen_len]
         completion_mask,        # [bs, gen_len]
-        correctness_rewards,    # [bs], binary 0/1
+        weights,                # [bs], V(y^0): raw correctness {0,2} or signed advantages
         prompt_len: int,
         t: torch.Tensor,        # [bs] — per-sample step index
         steps_per_block: int,   # steps allocated per block
         block_length: int,      # tokens per block
+        raw_rewards: bool = True,  # True: weights are raw correctness; False: signed advantages
     ) -> torch.Tensor:
         """
         Compute the self-distillation KL loss for per-sample sampled steps t.
@@ -704,13 +737,21 @@ class SelfDistillTrainer(GRPOTrainer):
             student_probs_topk * (student_log_probs_topk - teacher_log_probs)
         ).sum(dim=-1)  # [bs, gen_len]
 
-        # --- Raw correctness weighting ---
-        # Only distill from rollouts the model got correct (reward=2); ignore wrong ones (reward=0).
-        kl_weighted = kl_per_position * correctness_rewards.float().unsqueeze(1)  # [bs, gen_len]
-
-        # Mask and normalize
+        # --- Weight the per-position KL by V(y^0) ---
+        # raw_rewards=True : weights are raw correctness {0,2} (non-negative). Only correct
+        #                    rollouts contribute, so normalise by the count of correct & valid
+        #                    positions (preserves the original behaviour exactly).
+        # raw_rewards=False: weights are signed advantages. Every valid position contributes —
+        #                    below-average rollouts get a negative (anti-distillation) gradient —
+        #                    so normalise by the count of valid positions.
+        kl_weighted = kl_per_position * weights.float().unsqueeze(1)  # [bs, gen_len]
         kl_masked = kl_weighted * valid_mask.float()
-        num_valid = (valid_mask & correctness_rewards.bool().unsqueeze(1)).float().sum().clamp(min=1.0)
+
+        if raw_rewards:
+            contrib_mask = valid_mask & (weights != 0).unsqueeze(1)
+        else:
+            contrib_mask = valid_mask
+        num_valid = contrib_mask.float().sum().clamp(min=1.0)
         loss = kl_masked.sum() / num_valid
 
         return loss
