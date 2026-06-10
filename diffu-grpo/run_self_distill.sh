@@ -3,7 +3,7 @@ export LOGDIR=checkpoints
 mkdir -p $LOGDIR
 
 DATASET="gsm8k"
-RUN_NAME=sd_${DATASET}_test_2gpu
+RUN_NAME=sd_${DATASET}_pure_sd_2gpu
 MODEL_PATH=GSAI-ML/LLaDA-8B-Instruct
 NUM_ITER=4 # number of policy gradient inner updates iterations
 

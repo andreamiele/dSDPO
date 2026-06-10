@@ -156,8 +156,8 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
     )
 
     # --- Trainer ---
-    # trainer = SelfDistillTrainer(
-    trainer = SelfDistillPGTrainer(
+    trainer = SelfDistillTrainer(
+    # trainer = SelfDistillPGTrainer(
         args=config,
         model=model,
         peft_config=peft_config,
