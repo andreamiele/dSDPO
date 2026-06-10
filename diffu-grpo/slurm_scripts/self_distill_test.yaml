@@ -1,0 +1,72 @@
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: gsm8k
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+# 2 GPUs * 8 per_device = 16 global batch, divisible by num_generations=4
+num_generations: 4
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 8
+gradient_accumulation_steps: 2
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_gsm8k_test_2gpu
+output_dir: checkpoints/sd_gsm8k_test_2gpu
+
+save_steps: 20
+save_strategy: steps
+save_total_limit: 10
+
+# Diffusion-specific
+# Single-block mode: block_length == max_completion_length
+max_completion_length: 128
+max_prompt_length: 200
+block_length: 32
+diffusion_steps: 128
+generation_batch_size: 8
+remasking: low_confidence
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.04
+epsilon: 0.5
+num_iterations: 4
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
