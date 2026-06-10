@@ -34,7 +34,7 @@ from trl.extras.profiling import profiling_decorator, profiling_context
 from transformers.utils import is_peft_available
 from torch import nn
 from trl.import_utils import is_rich_available
-from accelerate.utils import gather, gather_object
+from accelerate.utils import gather, gather_object, set_seed
 from trl.data_utils import is_conversational, maybe_apply_chat_template
 from trl.models import unwrap_model_for_generation
 from trl.trainer.utils import (
@@ -107,7 +107,6 @@ class SelfDistillTrainer(GRPOTrainer):
 
     # ------------------------------------------------------------------
     # Helpers brought in from DiffuGRPOTrainer (diffusion-specific utils).
-    # forward_process / _get_per_token_logps are NOT needed here.
     # ------------------------------------------------------------------
 
     def add_gumbel_noise(self, logits, temperature, dtype):
@@ -141,6 +140,75 @@ class SelfDistillTrainer(GRPOTrainer):
             num_transfer_tokens[mask] += 1
             
         return num_transfer_tokens.to(torch.int64)
+
+    def forward_process(self, batch, prompt_index, mask_id, seed=None):
+        set_seed(seed)
+        b, l = batch.shape
+        t_p = torch.ones(b, device=batch.device) * self.args.p_mask_prompt
+        random_matrix = torch.rand((b, l), device=batch.device)
+        is_mask_prompt = prompt_index & (random_matrix < t_p.unsqueeze(1))
+        is_mask_completion = ~prompt_index
+        is_mask = is_mask_prompt | is_mask_completion
+        noisy_batch = torch.where(is_mask, mask_id, batch)
+        p_mask = torch.where(
+            prompt_index,
+            t_p.unsqueeze(1),
+            torch.ones_like(t_p).unsqueeze(1),
+        )
+        return noisy_batch, p_mask
+
+    def get_logits(self, model, batch, prompt_index, cfg_scale, mask_id):
+        if cfg_scale > 0.0:
+            assert len(prompt_index) == batch.shape[1]
+            prompt_index = prompt_index.unsqueeze(0).repeat(batch.shape[0], 1)
+            un_batch = batch.clone()
+            un_batch[prompt_index] = mask_id
+            batch = torch.cat([batch, un_batch])
+        logits = model(batch).logits
+        if cfg_scale > 0.0:
+            logits, un_logits = torch.chunk(logits, 2, dim=0)
+            logits = un_logits + (cfg_scale + 1) * (logits - un_logits)
+        return logits
+
+    def _get_per_token_logps(self, model, input_ids, logits_to_keep, mask_seeds):
+        """Calculate per-token log probabilities (copied from DiffuGRPOTrainer)."""
+        num_iterations, batch_size, seq_len = input_ids.size()
+        device = input_ids.device
+        assert len(mask_seeds) == num_iterations
+
+        prompt_length = seq_len - logits_to_keep
+        prompt_index = torch.zeros(seq_len, dtype=torch.bool, device=device)
+        prompt_index[:prompt_length] = True
+
+        all_perturbed_seqs = []
+        all_expanded_inputs = []
+        for iter_idx, mask_seed in enumerate(mask_seeds):
+            expanded_input = input_ids[iter_idx]
+            perturbed_seq, _ = self.forward_process(
+                expanded_input, prompt_index, self.args.mask_id, seed=mask_seed
+            )
+            all_perturbed_seqs.append(perturbed_seq)
+            all_expanded_inputs.append(expanded_input)
+
+        perturbed_seq = torch.cat(all_perturbed_seqs, dim=0)
+        expanded_input = torch.cat(all_expanded_inputs, dim=0)
+
+        logits = self.get_logits(
+            model, perturbed_seq, prompt_index, self.args.cfg_scale, self.args.mask_id
+        )
+
+        completion_logits = logits[:, -logits_to_keep:, :]
+        completion_targets = expanded_input[:, -logits_to_keep:]
+        flat_logits = completion_logits.reshape(-1, completion_logits.size(-1))
+        flat_targets = completion_targets.reshape(-1)
+        loss = F.cross_entropy(flat_logits, flat_targets, reduction="none")
+
+        completion_log_probs = -loss.view(num_iterations * batch_size, logits_to_keep)
+        per_token_logps = completion_log_probs.view(num_iterations, batch_size, logits_to_keep)
+
+        del perturbed_seq, logits, all_perturbed_seqs, all_expanded_inputs
+        torch.cuda.empty_cache()
+        return per_token_logps.to(torch.float32)
 
     def _prepare_inputs(
         self, inputs: dict[str, Union[torch.Tensor, Any]]
@@ -521,6 +589,23 @@ class SelfDistillTrainer(GRPOTrainer):
                     }
                     wandb.log({"completions": wandb.Table(dataframe=pd.DataFrame(table))})
 
+        # ---------- KL regularization: reference model log-probs ----------
+        logits_to_keep = completion_ids.size(1)
+        prompt_completion_ids_full = torch.cat([prompt_ids, completion_ids], dim=1)
+        if getattr(self.args, "random_masking", True):
+            kl_mask_seed = torch.randint(0, 2**12, (1,), device=device).item()
+        else:
+            kl_mask_seed = 42
+
+        ref_per_token_logps = None
+        if self.beta != 0.0:
+            pc_expanded = prompt_completion_ids_full.unsqueeze(0)  # [1, bs, seq_len]
+            with torch.no_grad():
+                with self.accelerator.unwrap_model(self.model).disable_adapter():
+                    ref_per_token_logps = self._get_per_token_logps(
+                        self.model, pc_expanded, logits_to_keep, [kl_mask_seed]
+                    ).squeeze(0)  # [bs, gen_len]
+
         return {
             "prompt_ids": prompt_ids,
             "prompt_mask": prompt_mask,
@@ -532,6 +617,9 @@ class SelfDistillTrainer(GRPOTrainer):
             "commit_softmax_values": commit_softmax_values,    # [bs, gen_len, top_k]
             "commit_softmax_indices": commit_softmax_indices,  # [bs, gen_len, top_k]
             "commit_steps": commit_steps,                      # [bs, gen_len]
+            # KL regularization data
+            "ref_per_token_logps": ref_per_token_logps,        # [bs, gen_len] or None
+            "kl_mask_seed": kl_mask_seed,
         }
 
     # ------------------------------------------------------------------
@@ -611,11 +699,38 @@ class SelfDistillTrainer(GRPOTrainer):
             # loss = total_loss
             loss = total_loss / T  # Average over steps to keep scale consistent
 
+        sd_loss = loss  # capture before KL is added
+
+        # --- KL regularization against reference model ---
+        mean_kl = None
+        if self.beta != 0.0 and inputs.get("ref_per_token_logps") is not None:
+            completion_ids = inputs["completion_ids"]
+            ref_per_token_logps = inputs["ref_per_token_logps"]   # [bs, gen_len]
+            kl_mask_seed = inputs["kl_mask_seed"]
+            prompt_completion_ids = torch.cat([prompt_ids, completion_ids], dim=1)
+            logits_to_keep = completion_ids.size(1)
+            pc_expanded = prompt_completion_ids.unsqueeze(0)      # [1, bs, seq_len]
+            per_token_logps = self._get_per_token_logps(
+                model, pc_expanded, logits_to_keep, [kl_mask_seed]
+            ).squeeze(0)  # [bs, gen_len]
+
+            per_token_kl = (
+                torch.exp(ref_per_token_logps - per_token_logps)
+                - (ref_per_token_logps - per_token_logps)
+                - 1
+            )
+            mean_kl = (per_token_kl * completion_mask).sum() / completion_mask.sum()
+            loss = sd_loss + self.beta * mean_kl
+
         # --- Logging ---
         mode = "eval" if self.control.should_evaluate else "train"
         self._metrics[mode].setdefault("sd_loss", []).append(
-            self.accelerator.gather_for_metrics(loss.detach()).mean().item()
+            self.accelerator.gather_for_metrics(sd_loss.detach()).mean().item()
         )
+        if mean_kl is not None:
+            self._metrics[mode].setdefault("kl", []).append(
+                self.accelerator.gather_for_metrics(mean_kl.detach()).mean().item()
+            )
 
         return loss
 
