@@ -31,12 +31,11 @@ logging_steps: 1
 learning_rate: 3e-6
 lr_scheduler_type: constant_with_warmup
 
-# 2 GPUs * 8 per_device = 16 global batch, divisible by num_generations=4
-num_generations: 4
+num_generations: 6
 num_train_epochs: 1
 
 per_device_eval_batch_size: 1
-per_device_train_batch_size: 8
+per_device_train_batch_size: 6
 gradient_accumulation_steps: 2
 
 gradient_checkpointing: false
@@ -45,20 +44,19 @@ gradient_checkpointing_kwargs:
 
 resume_from_checkpoint: false
 
-run_name: sd_gsm8k_pure_sd_2gpu
-output_dir: checkpoints/sd_gsm8k_pure_sd_2gpu
+run_name: sd_gsm8k_with_ref_2gpu
+output_dir: checkpoints/sd_gsm8k_with_ref_2gpu
 
 save_steps: 50
 save_strategy: steps
 save_total_limit: 60
 
 # Diffusion-specific
-# Single-block mode: block_length == max_completion_length
-max_completion_length: 128
+max_completion_length: 256
 max_prompt_length: 200
 block_length: 32
 diffusion_steps: 128
-generation_batch_size: 8
+generation_batch_size: 6
 remasking: low_confidence
 random_masking: true
 p_mask_prompt: 0.15

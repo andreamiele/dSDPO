@@ -7,8 +7,8 @@ Core idea:
   model's prediction at i right before it is unmasked — serves as a teacher for all
   earlier (noisier) predictions at the same position on the same trajectory.
 
-  Only trajectories whose final output passes the verifier (positive group-relative
-  advantage) contribute to training. The teacher requires zero extra forwards beyond
+  Only trajectories whose final output passes the verifier (positive correctness 
+  reward) contribute to training. The teacher requires zero extra forwards beyond
   rollout: every p_i^com is a cached output of the rollout's forward pass.
 
 Monte Carlo (MC) variant:
@@ -145,10 +145,13 @@ class SelfDistillTrainer(GRPOTrainer):
         set_seed(seed)
         b, l = batch.shape
         t_p = torch.ones(b, device=batch.device) * self.args.p_mask_prompt
+
         random_matrix = torch.rand((b, l), device=batch.device)
+        
         is_mask_prompt = prompt_index & (random_matrix < t_p.unsqueeze(1))
         is_mask_completion = ~prompt_index
         is_mask = is_mask_prompt | is_mask_completion
+        
         noisy_batch = torch.where(is_mask, mask_id, batch)
         p_mask = torch.where(
             prompt_index,
@@ -174,7 +177,11 @@ class SelfDistillTrainer(GRPOTrainer):
         """Calculate per-token log probabilities (copied from DiffuGRPOTrainer)."""
         num_iterations, batch_size, seq_len = input_ids.size()
         device = input_ids.device
-        assert len(mask_seeds) == num_iterations
+        
+        # Verify mask_seeds length: one seed per iteration
+        assert (
+            len(mask_seeds) == num_iterations
+        ), f"Expected mask_seeds length to be {num_iterations}, got {len(mask_seeds)}"
 
         prompt_length = seq_len - logits_to_keep
         prompt_index = torch.zeros(seq_len, dtype=torch.bool, device=device)
@@ -593,18 +600,23 @@ class SelfDistillTrainer(GRPOTrainer):
         logits_to_keep = completion_ids.size(1)
         prompt_completion_ids_full = torch.cat([prompt_ids, completion_ids], dim=1)
         if getattr(self.args, "random_masking", True):
-            kl_mask_seed = torch.randint(0, 2**12, (1,), device=device).item()
+            kl_mask_seeds = torch.randint(0, 2**12, (self.num_iterations,), device=device).tolist()
         else:
-            kl_mask_seed = 42
+            kl_mask_seeds = [42] * self.num_iterations
 
         ref_per_token_logps = None
         if self.beta != 0.0:
-            pc_expanded = prompt_completion_ids_full.unsqueeze(0)  # [1, bs, seq_len]
+            # Expand to [num_iterations, bs, seq_len] and compute ref log-probs for all
+            # iterations at once, using a distinct mask seed per iteration (matching
+            # diffu_grpo_trainer behaviour so each inner update sees a different masking).
+            pc_expanded = prompt_completion_ids_full.unsqueeze(0).expand(
+                self.num_iterations, -1, -1
+            )  # [num_iterations, bs, seq_len]
             with torch.no_grad():
                 with self.accelerator.unwrap_model(self.model).disable_adapter():
                     ref_per_token_logps = self._get_per_token_logps(
-                        self.model, pc_expanded, logits_to_keep, [kl_mask_seed]
-                    ).squeeze(0)  # [bs, gen_len]
+                        self.model, pc_expanded, logits_to_keep, kl_mask_seeds
+                    )  # [num_iterations, bs, gen_len]
 
         return {
             "prompt_ids": prompt_ids,
@@ -618,8 +630,8 @@ class SelfDistillTrainer(GRPOTrainer):
             "commit_softmax_indices": commit_softmax_indices,  # [bs, gen_len, top_k]
             "commit_steps": commit_steps,                      # [bs, gen_len]
             # KL regularization data
-            "ref_per_token_logps": ref_per_token_logps,        # [bs, gen_len] or None
-            "kl_mask_seed": kl_mask_seed,
+            "ref_per_token_logps": ref_per_token_logps,        # [num_iterations, bs, gen_len] or None
+            "kl_mask_seeds": kl_mask_seeds,                    # list of length num_iterations
         }
 
     # ------------------------------------------------------------------
@@ -705,11 +717,16 @@ class SelfDistillTrainer(GRPOTrainer):
         mean_kl = None
         if self.beta != 0.0 and inputs.get("ref_per_token_logps") is not None:
             completion_ids = inputs["completion_ids"]
-            ref_per_token_logps = inputs["ref_per_token_logps"]   # [bs, gen_len]
-            kl_mask_seed = inputs["kl_mask_seed"]
+            kl_mask_seeds = inputs["kl_mask_seeds"]              # list[num_iterations]
+
+            # Pick the seed and ref log-probs for the current inner iteration
+            iter_idx = self._step % self.num_iterations
+            ref_per_token_logps = inputs["ref_per_token_logps"][iter_idx]  # [bs, gen_len]
+            kl_mask_seed = kl_mask_seeds[iter_idx]
             prompt_completion_ids = torch.cat([prompt_ids, completion_ids], dim=1)
             logits_to_keep = completion_ids.size(1)
             pc_expanded = prompt_completion_ids.unsqueeze(0)      # [1, bs, seq_len]
+            
             per_token_logps = self._get_per_token_logps(
                 model, pc_expanded, logits_to_keep, [kl_mask_seed]
             ).squeeze(0)  # [bs, gen_len]
