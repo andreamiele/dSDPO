@@ -836,13 +836,16 @@ class SelfDistillTrainer(GRPOTrainer):
             student_probs_topk * (student_log_probs_topk - teacher_log_probs)
         ).sum(dim=-1)  # [bs, gen_len]
 
-        # --- Raw correctness weighting ---
-        # Only distill from rollouts the model got correct (reward=2); ignore wrong ones (reward=0).
-        kl_weighted = kl_per_position * correctness_rewards.float().unsqueeze(1)  # [bs, gen_len]
-
-        # Mask and normalize
-        kl_masked = kl_weighted * valid_mask.float()
-        num_valid = (valid_mask & correctness_rewards.bool().unsqueeze(1)).float().sum().clamp(min=1.0)
-        loss = kl_masked.sum() / num_valid
+        # --- Raw correctness weighting, per-sample normalization ---
+        # Only distill from correct rollouts. Normalize each sample by its own
+        # valid-position count before averaging over correct samples, so short-answer
+        # rollouts don't get mechanically larger gradients than long-answer ones.
+        correct_mask = correctness_rewards.bool().unsqueeze(1)                              # [bs, 1]
+        per_sample_valid = (valid_mask & correct_mask).float().sum(dim=1)                   # [bs]
+        kl_per_sample = (kl_per_position * valid_mask.float()
+                         * correctness_rewards.float().unsqueeze(1)).sum(dim=1)             # [bs]
+        per_sample_loss = kl_per_sample / per_sample_valid.clamp(min=1.0)                   # [bs]
+        num_correct = correctness_rewards.float().sum().clamp(min=1.0)
+        loss = per_sample_loss.sum() / num_correct
 
         return loss

@@ -47,7 +47,7 @@ resume_from_checkpoint: false
 run_name: sd_gsm8k_with_ref_2gpu
 output_dir: checkpoints/sd_gsm8k_with_ref_2gpu
 
-save_steps: 50
+save_steps: 100
 save_strategy: steps
 save_total_limit: 60
 
