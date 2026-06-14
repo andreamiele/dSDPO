@@ -1,0 +1,295 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{parskip}
+\usepackage{enumitem}
+\usepackage{titlesec}
+
+\definecolor{codeblue}{rgb}{0.15,0.35,0.65}
+\hypersetup{colorlinks=true, linkcolor=codeblue, urlcolor=codeblue}
+
+\title{\textbf{SelfDistillAdvTrainer}\\[0.3em]
+\large Trajectory-Internal Self-Distillation for Masked Diffusion Language Models}
+\author{Implementation Notes}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\bigskip
+
+% =========================================================
+\section{Background: Masked Diffusion Language Models}
+% =========================================================
+
+A Masked Diffusion Language Model (MDM) generates a completion $y = (y_1, \ldots, y_L)$
+by running a \emph{reverse diffusion process} over $T$ discrete denoising steps.
+
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Forward process.} The completion is fully masked at step $T$:
+        $y^T = [\texttt{MASK}]^L$. The prompt is optionally partially masked with
+        probability $p_{\text{mask}}$.
+  \item \textbf{Reverse process.} At each step $t = T, T{-}1, \ldots, 1$ the model
+        $p_\theta$ predicts a token for every masked position; the $k$ most-confident
+        predictions are \emph{committed} (unmasked) and frozen for subsequent steps.
+  \item \textbf{Commitment.} Position $i$ is committed at step $\tau_i$ --- the first
+        step at which it is selected for unmasking. After commitment it is never
+        re-masked (absorbing state).
+\end{itemize}
+
+An important property: as more surrounding positions are committed, the model's
+prediction at any remaining masked position $i$ becomes sharper, because more context
+is available. Therefore, \textbf{the prediction at step $\tau_i$ is the best (most
+informed) prediction the model makes for position $i$ on a given trajectory}.
+
+% =========================================================
+\section{Core Idea: Trajectory-Internal Self-Distillation}
+% =========================================================
+
+\subsection{Commitment Softmax as a Free Teacher}
+
+Define the \emph{commitment softmax} at position $i$ as
+\[
+  p_i^{\mathrm{com}} \;=\; \mathrm{softmax}\!\left(\text{logits}_\theta(y^{\tau_i+1})_i\right),
+\]
+i.e.\ the model's full softmax at position $i$ \emph{just before} it is committed
+(state $y^{\tau_i+1}$ still has $i$ masked).
+
+This teacher is obtained \emph{for free}: it is a cached output of the rollout's
+own forward pass. No additional model evaluations are needed.
+
+\subsection{Self-Distillation Objective}
+
+For a \emph{correct} rollout (one whose output passes the verifier), at any step
+$t < \tau_i$ the model's prediction at $i$ is noisier (less context). We train
+the model at those earlier steps to match the teacher:
+\[
+  \mathcal{L}_{\mathrm{SD}} \;=\;
+  \mathbb{E}_{t}\!\left[
+    \sum_{\substack{i:\,\tau_i > t}}
+    D_{\mathrm{KL}}\!\left(
+      p_\theta(y_i \mid y^{t+1}) \;\Big\|\; \mathrm{sg}\!\left[p_i^{\mathrm{com}}\right]
+    \right)
+  \right],
+\]
+where $\mathrm{sg}[\cdot]$ denotes stop-gradient and the expectation is over the
+diffusion step $t$ sampled uniformly from $\{0,\ldots,T{-}1\}$.
+
+The gradient signal is \emph{dense}: at any sampled step $t$, every still-masked
+position of every correct rollout contributes, placing more signal on early, uncertain
+decisions (many positions still masked) than on late ones (few positions remain).
+
+% =========================================================
+\section{Loss Components}
+% =========================================================
+
+\subsection{Self-Distillation Loss}
+
+\paragraph{Advantage weighting and group gating.}
+Following GRPO, each rollout is assigned a group-normalised advantage
+\[
+  A_b \;=\; r_b - \bar{r}_g,
+\]
+where $r_b$ is the composite reward and $\bar{r}_g$ is the mean reward over the
+group of $G$ rollouts sharing the same prompt.
+
+Two derived weights gate and scale the SD loss:
+\begin{align*}
+  w_b^+ &= \mathrm{ReLU}(A_b)\cdot \mathbf{1}[\text{group has} \geq 1 \text{ correct rollout}], \\
+  w_b^- &= \mathrm{ReLU}(-A_b)\cdot \mathbf{1}[\text{group has} \geq 1 \text{ correct rollout}].
+\end{align*}
+$w_b^+$ is the \emph{SD weight}: only above-average rollouts in groups that have at
+least one correct rollout contribute to distillation. The group gate prevents
+distilling from trajectories where no rollout is correct (no reliable teacher exists).
+
+\paragraph{KL approximation via top-$K$ cache.}
+Storing the full vocabulary softmax ($|\mathcal{V}| \approx 10^5$) is memory-prohibitive.
+Instead, the top-$K$ logits and their indices are cached during generation:
+\[
+  \{(v_k, p_k)\}_{k=1}^{K} = \mathrm{top}{\text{-}}K\!\left(p_i^{\mathrm{com}}\right).
+\]
+The KL divergence is then approximated by summing only over this support:
+\[
+  D_{\mathrm{KL}}\!\left(p_\theta \,\|\, p_i^{\mathrm{com}}\right)
+  \;\approx\;
+  \sum_{k=1}^{K} p_\theta(v_k)\!\left(\log p_\theta(v_k) - \log p_k\right).
+\]
+With $K{=}32$, this uses ${\sim}13\,\text{MB}$ per rollout versus ${\sim}200\,\text{MB}$
+for the full vocabulary, with negligible approximation error once the student begins
+tracking the teacher.
+
+\paragraph{Per-sample normalisation.}
+Each sample's KL is normalised by its own number of valid positions before weighting,
+preventing long completions from contributing disproportionately large gradients:
+\[
+  \mathcal{L}_{\mathrm{SD}} \;=\;
+  \frac{1}{\sum_b \mathbf{1}[w_b^+ > 0]}
+  \sum_b w_b^+ \cdot
+  \frac{\sum_{i \in \mathcal{V}_b(t)} D_{\mathrm{KL}}(p_\theta(i) \| p_i^{\mathrm{com}})}
+       {|\mathcal{V}_b(t)|},
+\]
+where $\mathcal{V}_b(t) = \{i : \tau_i^{(b)} > t,\; \tau_i^{(b)} \geq 0,\; i \in \text{completion}\}$
+is the set of still-masked valid positions for sample $b$ at step $t$.
+
+\paragraph{Block constraint.}
+MDM generation proceeds block-by-block. When step $t$ falls in block $k$, positions
+in blocks $k{+}1, k{+}2, \ldots$ are entirely masked in state $y^{t+1}$. The student
+lacks any future-block context that the teacher (committed after earlier blocks) had.
+To avoid this severe context mismatch, \emph{only positions in the same block as $t$}
+are included in $\mathcal{V}_b(t)$.
+
+\subsection{Monte Carlo Step Reduction}
+
+Computing $\mathcal{L}_{\mathrm{SD}}$ exactly requires a gradient-enabled forward pass
+at every step $t \in \{0,\ldots,T{-}1\}$, costing $O(T)$ forwards --- prohibitive for
+$T \geq 128$.
+
+Instead, a single step $t_b \sim \mathrm{Uniform}\{0, T{-}1\}$ is sampled independently
+per sample, and ONE gradient forward is run on $y^{t_b+1}$. The estimator
+\[
+  \hat{\mathcal{L}}_{\mathrm{SD}} \;=\; \mathcal{L}_{\mathrm{SD}}^{(t_b)}
+\]
+is an unbiased estimate of the mean-over-steps objective $\mathbb{E}_t[\mathcal{L}_t]$.
+This matches the NFE cost of standard GRPO while retaining dense positional signal
+within the sampled step.
+
+\subsection{KL Regularisation against the Reference Model}
+
+A standard GRPO regulariser keeps the policy from diverging from the frozen reference
+model $\pi_{\mathrm{ref}}$. Per-token log-probabilities under the reference are computed
+during rollout (no gradient):
+\[
+  \ell_i^{\mathrm{ref}} = \log \pi_{\mathrm{ref}}(y_i \mid \tilde{y}),
+  \qquad
+  \ell_i^{\theta} = \log p_\theta(y_i \mid \tilde{y}),
+\]
+where $\tilde{y}$ is a randomly masked version of the sequence (forward process).
+The per-token KL uses the $k_3$ estimator (always non-negative):
+\[
+  \mathrm{KL}_i \;=\;
+  e^{\ell_i^{\mathrm{ref}} - \ell_i^{\theta}}
+  - \bigl(\ell_i^{\mathrm{ref}} - \ell_i^{\theta}\bigr) - 1.
+\]
+The regularisation term is
+\[
+  \mathcal{L}_{\mathrm{KL}} \;=\;
+  \frac{\sum_i \mathrm{KL}_i \cdot m_i}{\sum_i m_i},
+\]
+where $m_i$ is the completion mask. Weighted by coefficient $\beta$; disabled when
+$\beta = 0$.
+
+\subsection{Negative GRPO Loss (Repulsive Signal)}
+
+Standard reward-weighted SD only \emph{attracts} the model towards good trajectories.
+It provides no explicit \emph{repulsion} from bad ones. The negative loss fills this gap.
+
+For below-average rollouts ($w_b^- > 0$), the mean log-probability of the completion
+is computed:
+\[
+  \bar\ell_b \;=\;
+  \frac{\sum_i \log p_\theta(y_i^{(b)} \mid \tilde{y}^{(b)}) \cdot m_i}{\sum_i m_i}.
+\]
+Since $\bar\ell_b \leq 0$, minimising
+\[
+  \mathcal{L}_{\mathrm{neg}} \;=\;
+  \frac{1}{|\{b: w_b^- > 0\}|}
+  \sum_b \bar\ell_b \cdot w_b^-
+\]
+drives $\bar\ell_b$ more negative, i.e.\ reduces the probability of below-average
+token sequences. Weighted by $\lambda_{\mathrm{neg}}$ (default $0.1$).
+
+\subsection{Total Loss}
+
+\[
+  \boxed{
+    \mathcal{L} \;=\;
+    \mathcal{L}_{\mathrm{SD}}
+    \;+\; \beta\,\mathcal{L}_{\mathrm{KL}}
+    \;+\; \lambda_{\mathrm{neg}}\,\mathcal{L}_{\mathrm{neg}}
+  }
+\]
+
+% =========================================================
+\section{Training Pipeline}
+% =========================================================
+
+\begin{algorithm}[H]
+\caption{SelfDistillAdvTrainer -- one training step}
+\begin{algorithmic}[1]
+\Require Prompt batch $\{x^{(b)}\}$, model $p_\theta$, reference $\pi_{\mathrm{ref}}$
+\State \textbf{--- Rollout phase (no gradient) ---}
+\For{each sample $b$}
+  \State Run reverse diffusion $y^T \to y^0$, recording:
+  \State \quad $\bullet$ trajectory states $y^{t}$ for $t=0,\ldots,T$ (integer token IDs)
+  \State \quad $\bullet$ commitment softmax top-$K$: $\{(v_k^i, p_k^i)\}$ at each completion position $i$
+  \State \quad $\bullet$ commitment step $\tau_i$ for each position $i$
+\EndFor
+\State Score completions with reward function(s) $\to r_b$
+\State Compute group advantages: $A_b = r_b - \bar r_g$ (over \emph{gathered} rewards)
+\State Compute group gate: $\text{valid}_b = \mathbf{1}[\exists b' \in \text{group}(b): r_{b'}^{\mathrm{correct}} > 0]$
+\If{$\beta > 0$}
+  \State Compute $\ell^{\mathrm{ref}}$ with frozen $\pi_{\mathrm{ref}}$ under random masking
+\EndIf
+\State \textbf{--- Loss phase (with gradient) ---}
+\State Sample $t_b \sim \mathrm{Uniform}\{0,\ldots,T{-}1\}$ independently per sample $b$
+\State Forward pass on $y^{t_b+1}_b$ for each $b$ $\to$ student logits
+\State Compute $\mathcal{L}_{\mathrm{SD}}$ via top-$K$ KL, per-sample normalised, block-constrained
+\If{$\beta > 0$} \State Compute $\mathcal{L}_{\mathrm{KL}}$ \EndIf
+\If{$\lambda_{\mathrm{neg}} > 0$} \State Compute $\mathcal{L}_{\mathrm{neg}}$ \EndIf
+\State $\mathcal{L} \gets \mathcal{L}_{\mathrm{SD}} + \beta\,\mathcal{L}_{\mathrm{KL}} + \lambda_{\mathrm{neg}}\,\mathcal{L}_{\mathrm{neg}}$
+\State Backpropagate and update $\theta$
+\end{algorithmic}
+\end{algorithm}
+
+% =========================================================
+\section{Implementation Considerations}
+% =========================================================
+
+\subsection{Memory Efficiency}
+\begin{itemize}[leftmargin=1.5em]
+  \item Trajectory states are stored as integer token IDs (not floats), minimising memory.
+  \item Teacher softmaxes use a top-$K$ cache ($K=32$ default) rather than full vocab.
+  \item Generation runs under \texttt{torch.no\_grad()} to avoid retaining $O(T)$
+        activation graphs; only one forward pass in the loss step retains gradients.
+\end{itemize}
+
+\subsection{Multi-GPU Correctness}
+Advantage computation operates on the \emph{fully gathered} rewards from all processes
+before slicing to the local process. This ensures group statistics are computed from
+the complete group even when sequences are distributed across devices.
+
+\subsection{DDP Guard for Empty Steps}
+When no valid positions exist at a sampled step (rare but possible), the loss is
+returned as \texttt{student\_log\_softmax.sum() * 0.0} rather than a Python scalar
+zero. This keeps the tensor in the computation graph so DDP can still perform an
+all-reduce over zero gradients across ranks; skipping backward on one rank while
+another computes gradients would hang the NCCL collective indefinitely.
+
+\subsection{Classifier-Free Guidance (CFG)}
+When \texttt{cfg\_scale > 0}, the model is run twice per step --- once conditioned on
+the prompt and once with the prompt masked --- and the logits are linearly combined:
+\[
+  \ell^{\mathrm{CFG}} = \ell^{\mathrm{uncond}} + (\text{cfg\_scale}+1)\,(\ell^{\mathrm{cond}} - \ell^{\mathrm{uncond}}).
+\]
+
+\subsection{Hyperparameters}
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Parameter & Default & Role \\
+\midrule
+\texttt{sd\_top\_k\_cache} & 32 & Vocab positions cached for teacher softmax \\
+\texttt{sd\_lambda} & 1.0 & Weight on SD loss (set $<1$ to blend with other terms) \\
+\texttt{sd\_use\_mc} & \texttt{True} & Monte Carlo step sampling (recommended) \\
+\texttt{neg\_lambda} & 0.1 & Weight on repulsive negative loss \\
+\texttt{beta} & (from GRPOConfig) & Weight on KL regularisation \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\end{document}
