@@ -773,12 +773,13 @@ class SelfDistillAdvTrainer(GRPOTrainer):
         # mean_log_pi < 0; minimising this term drives log_pi more negative → probability
         # of the bad token sequence decreases. Symmetric counterpart to the SD loss.
         neg_loss = None
-        if self.neg_lambda != 0.0 and per_token_logps is not None and neg_adv.any():
+        if self.neg_lambda != 0.0 and per_token_logps is not None:
             per_sample_mean_logps = (
                 (per_token_logps * completion_mask).sum(1)
                 / completion_mask.sum(1).float().clamp(min=1.0)
             )  # [bs], ≤ 0
             num_neg = (neg_adv > 0).float().sum().clamp(min=1.0)
+            # When neg_adv is all-zero (no below-average samples), neg_loss = 0 safely.
             neg_loss = (per_sample_mean_logps * neg_adv).sum() / num_neg
 
         loss = sd_loss
@@ -788,6 +789,9 @@ class SelfDistillAdvTrainer(GRPOTrainer):
             loss = loss + self.neg_lambda * neg_loss
 
         # --- Logging ---
+        # All gather_for_metrics calls must be reached unconditionally on every rank.
+        # Conditional collectives (guarded by data-dependent checks like neg_adv.any())
+        # cause NCCL ALLREDUCE deadlocks when ranks disagree on the branch taken.
         mode = "eval" if self.control.should_evaluate else "train"
         self._metrics[mode].setdefault("sd_loss", []).append(
             self.accelerator.gather_for_metrics(sd_loss.detach()).mean().item()
