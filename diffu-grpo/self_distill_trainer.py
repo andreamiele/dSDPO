@@ -736,7 +736,10 @@ class SelfDistillTrainer(GRPOTrainer):
                 - (ref_per_token_logps - per_token_logps)
                 - 1
             )
-            mean_kl = (per_token_kl * completion_mask).sum() / completion_mask.sum()
+
+            # mean_kl = (per_token_kl * completion_mask).sum() / completion_mask.sum()
+            full_mask = torch.ones_like(completion_mask, dtype=torch.bool)
+            mean_kl = (per_token_kl * full_mask).sum() / full_mask.sum()
             loss = sd_loss + self.beta * mean_kl
 
         # --- Logging ---

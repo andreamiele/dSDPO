@@ -27,6 +27,7 @@ from peft import LoraConfig
 
 from self_distill_trainer import SelfDistillTrainer
 from self_distill_pg_trainer import SelfDistillPGTrainer
+from self_distill_adv_trainer import SelfDistillAdvTrainer
 
 from diffu_grpo_config import DiffuGRPOConfig
 from reward_func import (
@@ -158,6 +159,7 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
     # --- Trainer ---
     trainer = SelfDistillTrainer(
     # trainer = SelfDistillPGTrainer(
+    # trainer = SelfDistillAdvTrainer(
         args=config,
         model=model,
         peft_config=peft_config,
