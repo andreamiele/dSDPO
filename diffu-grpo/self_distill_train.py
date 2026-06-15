@@ -99,6 +99,53 @@ class SelfDistillConfig(DiffuGRPOConfig):
             )
         },
     )
+    sd_teacher_reg: str = field(
+        default="none",
+        metadata={
+            "help": (
+                "Teacher regularization (SDPO arXiv:2601.20802 §2.3, ported from lasgroup/SDPO). "
+                "'none' (default): cache the raw self-teacher (original behaviour). "
+                "'trust-region': during generation, cache a teacher whose logits are "
+                "lerp(ref, student, sd_teacher_mix) = (1-mix)*p_init + mix*p_student, using the "
+                "frozen initial model (LoRA adapter disabled). Keeps the teacher sharp and "
+                "anchored to init so it cannot drift with the student into collapse. "
+                "Adds one extra forward per diffusion step during generation."
+            )
+        },
+    )
+    sd_teacher_mix: float = field(
+        default=0.05,
+        metadata={
+            "help": (
+                "Trust-region mixing coefficient (SDPO mix_coef / teacher_update_rate). "
+                "teacher_logits = (1 - sd_teacher_mix) * ref_logits + sd_teacher_mix * student_logits. "
+                "Small (e.g. 0.05) => teacher ~ frozen init model (strong anchor); "
+                "1.0 => raw self-teacher. Only used when sd_teacher_reg='trust-region'."
+            )
+        },
+    )
+    sd_divergence: str = field(
+        default="kl",
+        metadata={
+            "help": (
+                "Distillation divergence. 'kl' (default): reverse-KL KL(student||teacher), "
+                "mode-seeking (original behaviour). 'jsd': generalized Jensen-Shannon "
+                "(Agarwal et al. 2024) — symmetric and bounded, more stable for on-policy "
+                "distillation."
+            )
+        },
+    )
+    sd_jsd_beta: float = field(
+        default=0.5,
+        metadata={
+            "help": (
+                "JSD mixing coefficient beta when sd_divergence='jsd'. "
+                "M = beta*teacher + (1-beta)*student; "
+                "loss = beta*KL(teacher||M) + (1-beta)*KL(student||M). "
+                "beta=0.5 is the symmetric Jensen-Shannon divergence."
+            )
+        },
+    )
 
 
 def main(config: SelfDistillConfig, model_config: ModelConfig):
@@ -185,7 +232,14 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
     #   SelfDistillTrainer    -> pure trajectory-internal self-distillation
     #                            (supports sd_raw_rewards: raw correctness vs. advantages).
     #   SelfDistillPGTrainer  -> GRPO-PG + SD hybrid (does not use sd_raw_rewards).
-    trainer = SelfDistillTrainer(**common_kwargs, sd_raw_rewards=config.sd_raw_rewards)
+    trainer = SelfDistillTrainer(
+        **common_kwargs,
+        sd_raw_rewards=config.sd_raw_rewards,
+        sd_divergence=config.sd_divergence,
+        sd_jsd_beta=config.sd_jsd_beta,
+        sd_teacher_reg=config.sd_teacher_reg,
+        sd_teacher_mix=config.sd_teacher_mix,
+    )
     # trainer = SelfDistillPGTrainer(**common_kwargs)
 
     if config.save_steps % config.num_iterations != 0:

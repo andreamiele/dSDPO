@@ -69,6 +69,19 @@ class SelfDistillTrainer(GRPOTrainer):
                            rollouts contribute). False weights by signed group-relative
                            advantages (rewards - group mean), so below-average rollouts get an
                            anti-distillation gradient that counters entropy/length collapse.
+        sd_divergence (str): 'kl' (default, reverse-KL KL(student||teacher), mode-seeking) or
+                           'jsd' (generalized Jensen-Shannon, Agarwal et al. 2024; symmetric/
+                           bounded). For 'jsd', sd_jsd_beta is SDPO's alpha coefficient.
+        sd_jsd_beta (float): JSD mixing coefficient (default 0.5 = symmetric JSD).
+        sd_teacher_reg (str): Teacher regularization (SDPO arXiv:2601.20802 §2.3, ported from
+                           lasgroup/SDPO). 'none' (default) caches the raw self-teacher (original
+                           behaviour). 'trust-region' caches, during generation, a teacher whose
+                           logits are lerp(ref, student, sd_teacher_mix) = (1-mix)*p_init_logits
+                           + mix*p_student_logits, with the frozen initial model (LoRA adapter
+                           disabled). Keeps the teacher sharp and anchored to init so it cannot
+                           drift with the student into collapse. One extra forward per gen step.
+        sd_teacher_mix (float): Trust-region mixing coefficient (SDPO mix_coef, default 0.05).
+                           Small => teacher ~ frozen init model; 1.0 => raw self-teacher.
     """
 
     def __init__(
@@ -87,6 +100,10 @@ class SelfDistillTrainer(GRPOTrainer):
         sd_lambda: float = 1.0,
         sd_use_mc: bool = True,
         sd_raw_rewards: bool = True,
+        sd_divergence: str = "kl",
+        sd_jsd_beta: float = 0.5,
+        sd_teacher_reg: str = "none",
+        sd_teacher_mix: float = 0.05,
     ):
         super().__init__(
             model=model,
@@ -104,6 +121,16 @@ class SelfDistillTrainer(GRPOTrainer):
         self.sd_lambda = sd_lambda
         self.sd_use_mc = sd_use_mc
         self.sd_raw_rewards = sd_raw_rewards
+        if sd_divergence not in ("kl", "jsd"):
+            raise ValueError(f"sd_divergence must be 'kl' or 'jsd', got {sd_divergence!r}")
+        self.sd_divergence = sd_divergence
+        self.sd_jsd_beta = sd_jsd_beta
+        if sd_teacher_reg not in ("none", "trust-region"):
+            raise ValueError(
+                f"sd_teacher_reg must be 'none' or 'trust-region', got {sd_teacher_reg!r}"
+            )
+        self.sd_teacher_reg = sd_teacher_reg
+        self.sd_teacher_mix = sd_teacher_mix
 
         if self.num_iterations > 1:
             warnings.warn(
@@ -203,6 +230,10 @@ class SelfDistillTrainer(GRPOTrainer):
             The code-step index at which each completion position was committed.
             Positions never committed (shouldn't happen) are left as -1.
         """
+        if self.sd_teacher_reg == "trust-region" and cfg_scale > 0.0:
+            raise NotImplementedError(
+                "trust-region teacher is not implemented together with cfg_scale > 0."
+            )
         with torch.amp.autocast('cuda', enabled=True):
             bs = prompt.shape[0]
             dtype = model.dtype
@@ -258,7 +289,25 @@ class SelfDistillTrainer(GRPOTrainer):
                         # Commitment softmax for completion positions (before committing)
                         # p_i^com = softmax(logits[:, prompt_len+i, :]) at this step
                         completion_logits = logits[:, prompt_len:, :].float()       # [bs, gen_len, V]
-                        completion_softmax = F.softmax(completion_logits, dim=-1)   # [bs, gen_len, V]
+                        if self.sd_teacher_reg == "trust-region":
+                            # SDPO trust-region teacher (arXiv:2601.20802 §2.3, ported from
+                            # lasgroup/SDPO's TrustRegionTeacher): the cached teacher distribution
+                            # is a logit-space interpolation of the frozen initial model (LoRA
+                            # adapter disabled) and the current student at this state:
+                            #   teacher_logits = lerp(ref, student, mix) = (1-mix)*ref + mix*student
+                            # The rollout is still SAMPLED from the student `logits` below; only the
+                            # cached distillation TARGET is regularized. One extra forward per step.
+                            with self.accelerator.unwrap_model(model).disable_adapter():
+                                ref_logits = model(x).logits                        # [bs, seq_len, V]
+                            teacher_logits = torch.lerp(
+                                ref_logits[:, prompt_len:, :].float(),
+                                completion_logits,
+                                self.sd_teacher_mix,
+                            )                                                       # [bs, gen_len, V]
+                            completion_softmax = F.softmax(teacher_logits, dim=-1)  # regularized teacher
+                            del ref_logits, teacher_logits
+                        else:
+                            completion_softmax = F.softmax(completion_logits, dim=-1)   # self-teacher
 
                         # --- Sampling (identical to parent) ---
                         logits_with_noise = self.add_gumbel_noise(
@@ -716,42 +765,54 @@ class SelfDistillTrainer(GRPOTrainer):
             # other computes real gradients, hanging the NCCL ALLREDUCE indefinitely.
             return student_log_softmax.sum() * 0.0
 
-        # --- KL(student || teacher) using top-K teacher approximation ---
-        # True KL(p_s || p_t) = sum_v p_s(v) * (log p_s(v) - log p_t(v))
-        # Approximation: sum only over teacher's top-K support.
-        # Error comes from positions where p_t is negligible (outside top-K)
-        # but p_s has mass — acceptable when student tracks teacher during training.
+        # --- Teacher distribution on the teacher's top-K support ---
+        # Self-teacher p_i^com (cached commitment softmax), top-K approximation. The
+        # divergences below sum only over this support; error comes from positions where the
+        # teacher is negligible outside top-K — acceptable when the student tracks the teacher.
         teacher_probs = commit_softmax_values.float()                       # [bs, gen_len, top_k]
         teacher_log_probs = torch.log(teacher_probs.clamp(min=1e-10))       # [bs, gen_len, top_k]
 
-        # Gather student log-probs at teacher's top-K token positions
+        # Student log-probs / probs at the teacher's top-K token positions (carry gradient).
         student_log_probs_topk = torch.gather(
             student_log_softmax,              # [bs, gen_len, vocab]
             dim=-1,
             index=commit_softmax_indices,     # [bs, gen_len, top_k]
         )  # [bs, gen_len, top_k]
-
-        # Weight by student probs (not teacher probs) — this is KL(student || teacher)
         student_probs_topk = student_log_probs_topk.exp()               # [bs, gen_len, top_k]
-        kl_per_position = (
-            student_probs_topk * (student_log_probs_topk - teacher_log_probs)
-        ).sum(dim=-1)  # [bs, gen_len]
 
-        # --- Weight the per-position KL by V(y^0) ---
+        # --- Per-position divergence on the top-K support ---
+        if self.sd_divergence == "jsd":
+            # Generalized Jensen-Shannon (Agarwal et al. 2024). Symmetric & bounded, more
+            # stable than mode-seeking reverse-KL. beta=0.5 => symmetric JSD.
+            #   M = beta*teacher + (1-beta)*student
+            #   JSD = beta*KL(teacher||M) + (1-beta)*KL(student||M)
+            b = self.sd_jsd_beta
+            m_probs = b * teacher_probs + (1.0 - b) * student_probs_topk
+            m_log_probs = torch.log(m_probs.clamp(min=1e-10))
+            kl_teacher_m = (teacher_probs * (teacher_log_probs - m_log_probs)).sum(dim=-1)
+            kl_student_m = (student_probs_topk * (student_log_probs_topk - m_log_probs)).sum(dim=-1)
+            div_per_position = b * kl_teacher_m + (1.0 - b) * kl_student_m  # [bs, gen_len]
+        else:
+            # Reverse-KL KL(student || teacher), weighted by student probs (original behaviour).
+            div_per_position = (
+                student_probs_topk * (student_log_probs_topk - teacher_log_probs)
+            ).sum(dim=-1)  # [bs, gen_len]
+
+        # --- Weight the per-position divergence by V(y^0) ---
         # raw_rewards=True : weights are raw correctness {0,2} (non-negative). Only correct
         #                    rollouts contribute, so normalise by the count of correct & valid
         #                    positions (preserves the original behaviour exactly).
         # raw_rewards=False: weights are signed advantages. Every valid position contributes —
         #                    below-average rollouts get a negative (anti-distillation) gradient —
         #                    so normalise by the count of valid positions.
-        kl_weighted = kl_per_position * weights.float().unsqueeze(1)  # [bs, gen_len]
-        kl_masked = kl_weighted * valid_mask.float()
+        div_weighted = div_per_position * weights.float().unsqueeze(1)  # [bs, gen_len]
+        div_masked = div_weighted * valid_mask.float()
 
         if raw_rewards:
             contrib_mask = valid_mask & (weights != 0).unsqueeze(1)
         else:
             contrib_mask = valid_mask
         num_valid = contrib_mask.float().sum().clamp(min=1.0)
-        loss = kl_masked.sum() / num_valid
+        loss = div_masked.sum() / num_valid
 
         return loss

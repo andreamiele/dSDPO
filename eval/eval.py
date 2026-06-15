@@ -14,6 +14,7 @@ from transformers import AutoTokenizer, AutoModel
 from peft import PeftModel
 
 from generate import generate
+from generation_unified import generate_unified
 from gsm8k import GSM8KDataset
 from math500 import MATH500Dataset
 from countdown import CTDDataset
@@ -61,6 +62,8 @@ def evaluate(
     cfg_scale=0.0,
     steps=64,
     block_length=32,
+    remasking="low_confidence",
+    threshold=None,
 ):
     model.eval()
     total_processed = torch.tensor(0, device=model.device)
@@ -75,17 +78,31 @@ def evaluate(
         questions = batch["questions"]
         prompts = batch["prompts"]
 
-        out = generate(
-            model,
-            input_ids,
-            tokenizer,
-            steps=steps,
-            gen_length=gen_length,
-            block_length=block_length,
-            temperature=temperature,
-            cfg_scale=cfg_scale,
-            remasking="low_confidence",
-        )
+        if remasking == "fast_dllm":
+            res = generate_unified(
+                model,
+                input_ids,
+                remasking="fast_dllm",
+                thres=threshold,
+                gen_length=gen_length,
+                block_length=block_length,
+                temperature=temperature,
+            )
+            out = res.sequences
+            nfes = res.steps_taken.tolist()  # per-example denoising steps == NFE
+        else:
+            out = generate(
+                model,
+                input_ids,
+                tokenizer,
+                steps=steps,
+                gen_length=gen_length,
+                block_length=block_length,
+                temperature=temperature,
+                cfg_scale=cfg_scale,
+                remasking=remasking,
+            )
+            nfes = [steps] * out.shape[0]  # fixed-step: NFE == diffusion_steps
 
         generated_texts = tokenizer.batch_decode(out[:, -gen_length:], skip_special_tokens=False)
         example_result = [
@@ -94,6 +111,7 @@ def evaluate(
                 "prompt_input": prompts[j],
                 "generations": generated_texts[j],
                 "ground_truth": gt_answers[j],
+                "nfe": int(nfes[j]),
             }
             for j in range(len(gt_answers))
         ]
@@ -112,10 +130,12 @@ def evaluate(
             print(f"Ground truth: {gt_answers[idx]}")
 
     avg_wall_time = sum(wall_times) / len(wall_times)
+    all_nfes = [g["nfe"] for g in all_generations]
     metrics = {
         "wall_time": avg_wall_time,
         "generations": all_generations,
         "total_processed": total_processed.item(),
+        "mean_nfe": (sum(all_nfes) / len(all_nfes)) if all_nfes else None,
     }
     return metrics
 
@@ -198,6 +218,19 @@ if __name__ == "__main__":
     parser.add_argument("--dont_save", action="store_true")
     parser.add_argument("--output_dir", type=str, default="results/")
     parser.add_argument("--dont_use_box", action="store_true")
+    parser.add_argument(
+        "--remasking", type=str, default="low_confidence",
+        choices=["low_confidence", "random", "fast_dllm"],
+        help="decoding strategy; fast_dllm = confidence-threshold (Fast-dLLM)",
+    )
+    parser.add_argument(
+        "--threshold", type=float, default=0.9,
+        help="confidence threshold for remasking=fast_dllm",
+    )
+    parser.add_argument(
+        "--limit", type=int, default=-1,
+        help="cap #eval examples for a smoke test (-1 = full set)",
+    )
     args = parser.parse_args()
 
     # args.diffusion_steps = args.gen_length // 2
@@ -220,9 +253,10 @@ if __name__ == "__main__":
                 dist.broadcast(param.data, src=0)
             print(f"Rank {local_rank}: Parameters synchronized")
 
+    _subsample = args.limit if (args.limit and args.limit > 0) else num_evals[args.dataset]
     dataset = DATASET_MAP[args.dataset](
         tokenizer,
-        subsample=num_evals[args.dataset],
+        subsample=_subsample,
         num_examples=args.few_shot,
         add_reasoning=True,  # prefill for all models
     )
@@ -247,7 +281,8 @@ if __name__ == "__main__":
         model_name = model_name + f"_{args.suffix}"
 
     os.makedirs(args.output_dir, exist_ok=True)
-    filename = f"{args.output_dir}/{args.dataset}_{model_name}_{args.gen_length}_{args.diffusion_steps}_{dist.get_rank()}_generations.json"
+    decode_tag = f"fastdllm-thr{args.threshold}" if args.remasking == "fast_dllm" else str(args.diffusion_steps)
+    filename = f"{args.output_dir}/{args.dataset}_{model_name}_{args.gen_length}_{decode_tag}_{dist.get_rank()}_generations.json"
     print(f"Saving generations to {filename}")
 
     metrics = evaluate(
@@ -257,6 +292,8 @@ if __name__ == "__main__":
         gen_length=args.gen_length,
         block_length=args.block_length,
         steps=args.diffusion_steps,
+        remasking=args.remasking,
+        threshold=args.threshold,
     )
 
     if not args.dont_save:
@@ -267,12 +304,15 @@ if __name__ == "__main__":
                     "metrics": {
                         "wall_time": metrics["wall_time"],
                         "total_processed": metrics["total_processed"],
+                        "mean_nfe": metrics["mean_nfe"],
                     },
                     "model_path": args.model_path,
                     "checkpoint_path": args.checkpoint_path,
                     "gen_length": args.gen_length,
                     "diffusion_steps": args.diffusion_steps,
                     "block_length": args.block_length,
+                    "remasking": args.remasking,
+                    "threshold": args.threshold,
                 },
                 f,
                 indent=2,

@@ -36,6 +36,9 @@ checkpoints/
 *.bin
 *.safetensors
 
+# generated eval outputs (regenerable; large generation JSONs)
+eval_results/
+
 # slurm logs
 *.out
 *.err
