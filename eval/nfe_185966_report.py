@@ -12,7 +12,7 @@ import re
 
 from parse_and_get_acc import aggregate_results
 
-THRESHOLDS = [0.6, 0.7, 0.8, 0.9, 0.95]
+THRESHOLDS = [0.6, 0.7, 0.8, 0.9, 0.95, 0.99]
 COLS = [
     ("baseline", "eval_results/fastdllm/baseline"),
     ("185251 final-3736", "eval_results/fastdllm/ckpt3736"),
