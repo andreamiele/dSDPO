@@ -146,6 +146,19 @@ class SelfDistillConfig(DiffuGRPOConfig):
             )
         },
     )
+    sd_train_threshold: float = field(
+        default=0.9,
+        metadata={
+            "help": (
+                "Confidence threshold for fast_dllm rollout decoding during training "
+                "(only used when remasking='fast_dllm'). Each denoising step commits every "
+                "masked position whose sampled-token confidence exceeds this value, with a "
+                "per-row argmax fallback (>=1 commit/step). Higher => more conservative "
+                "(closer to fixed-step), lower => more aggressive (fewer steps). Ignored for "
+                "remasking='low_confidence'/'random'."
+            )
+        },
+    )
 
 
 def main(config: SelfDistillConfig, model_config: ModelConfig):
@@ -239,6 +252,7 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
         sd_jsd_beta=config.sd_jsd_beta,
         sd_teacher_reg=config.sd_teacher_reg,
         sd_teacher_mix=config.sd_teacher_mix,
+        sd_train_threshold=config.sd_train_threshold,
     )
     # trainer = SelfDistillPGTrainer(**common_kwargs)
 

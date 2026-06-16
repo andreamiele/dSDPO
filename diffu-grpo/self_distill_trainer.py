@@ -104,6 +104,7 @@ class SelfDistillTrainer(GRPOTrainer):
         sd_jsd_beta: float = 0.5,
         sd_teacher_reg: str = "none",
         sd_teacher_mix: float = 0.05,
+        sd_train_threshold: float = 0.9,
     ):
         super().__init__(
             model=model,
@@ -131,6 +132,9 @@ class SelfDistillTrainer(GRPOTrainer):
             )
         self.sd_teacher_reg = sd_teacher_reg
         self.sd_teacher_mix = sd_teacher_mix
+        # Confidence threshold for fast_dllm rollout decoding (args.remasking == "fast_dllm").
+        # Ignored for low_confidence/random. Greedy rollouts => sampled-token confidence == max.
+        self.sd_train_threshold = sd_train_threshold
 
         if self.num_iterations > 1:
             warnings.warn(
@@ -211,6 +215,7 @@ class SelfDistillTrainer(GRPOTrainer):
         remasking="low_confidence",
         mask_id=126336,
         top_k_cache=DEFAULT_TOP_K_CACHE,
+        threshold=0.9,
     ):
         """
         Drop-in replacement for `generate()` that additionally returns:
@@ -229,6 +234,19 @@ class SelfDistillTrainer(GRPOTrainer):
         commit_steps: LongTensor [bs, gen_length]
             The code-step index at which each completion position was committed.
             Positions never committed (shouldn't happen) are left as -1.
+
+        block_of_step: LongTensor [T]
+            The block index active at each denoising step. For fixed-step decoding this
+            equals step // steps_per_block, but for fast_dllm decoding the number of steps
+            per block is data-dependent, so the SD loss must read the block from here rather
+            than dividing. Shared across the batch (lockstep stepping).
+
+        remasking:
+            'low_confidence'/'random' -> fixed-step decoding (exactly steps_per_block steps
+            per block, fixed #tokens committed per step). 'fast_dllm' -> confidence-threshold
+            decoding: commit every masked position whose (sampled-token) confidence exceeds
+            `threshold`, with a per-row argmax fallback so >=1 token commits each step; the
+            number of steps per block is therefore variable.
         """
         if self.sd_teacher_reg == "trust-region" and cfg_scale > 0.0:
             raise NotImplementedError(
@@ -261,15 +279,24 @@ class SelfDistillTrainer(GRPOTrainer):
             commit_steps = torch.full((bs, gen_length), -1, dtype=torch.long, device=device)
 
             global_step = 0
+            block_of_step = []  # block index active at each denoising step (len == T)
 
             for num_block in range(num_blocks):
                 start_idx = prompt_len + num_block * block_length
                 end_idx = prompt_len + (num_block + 1) * block_length
 
                 block_mask_index = x[:, start_idx:end_idx] == mask_id
-                num_transfer_tokens = self.get_num_transfer_tokens(block_mask_index, steps_per_block)
+                if remasking == "fast_dllm":
+                    # Confidence-threshold decoding: the number of steps is data-dependent.
+                    # Each step commits >=1 token per row (argmax fallback), so a block of
+                    # block_length tokens is fully decoded in at most block_length steps.
+                    num_transfer_tokens = None
+                    max_block_steps = block_length
+                else:
+                    num_transfer_tokens = self.get_num_transfer_tokens(block_mask_index, steps_per_block)
+                    max_block_steps = steps_per_block
 
-                for i in range(steps_per_block):
+                for i in range(max_block_steps):
                     torch.cuda.empty_cache()
                     mask_index = x == mask_id
 
@@ -316,7 +343,7 @@ class SelfDistillTrainer(GRPOTrainer):
                         x0 = torch.argmax(logits_with_noise, dim=-1)        # [bs, seq_len]
                         del logits_with_noise
 
-                        if remasking == "low_confidence":
+                        if remasking in ("low_confidence", "fast_dllm"):
                             p = F.softmax(logits.to(dtype), dim=-1)         # [bs, seq_len, V]
                             x0_p = torch.gather(p, dim=-1, index=x0.unsqueeze(-1)).squeeze(-1)  # [bs, seq_len], prob of sampled token
                         elif remasking == "random":
@@ -331,13 +358,29 @@ class SelfDistillTrainer(GRPOTrainer):
                             mask_index, x0_p, torch.full_like(x0_p, -np.inf)
                         )
 
-                        # Determine which tokens to transfer from x0 to x based on confidence and num_transfer_tokens
+                        # Determine which tokens to transfer from x0 to x.
                         transfer_index = torch.zeros_like(x0, dtype=torch.bool)
-                        for j in range(bs):
-                            num_tokens = num_transfer_tokens[j, i].item()
-                            if num_tokens > 0:
-                                _, sel = torch.topk(confidence[j], k=num_tokens)
-                                transfer_index[j, sel] = True
+                        if remasking == "fast_dllm":
+                            # Fast-dLLM: commit every masked position whose confidence exceeds
+                            # `threshold`. If a row has none above threshold but still has masked
+                            # positions, commit its single highest-confidence one (>=1 / step).
+                            # confidence is -inf at non-masked / out-of-block positions, so only
+                            # masked positions in the current block are ever eligible.
+                            for j in range(bs):
+                                conf_j = confidence[j]
+                                above = conf_j > threshold
+                                if above.any():
+                                    transfer_index[j] = above
+                                elif torch.isfinite(conf_j).any():
+                                    transfer_index[j, torch.argmax(conf_j)] = True
+                        else:
+                            # Fixed-step low_confidence / random: commit the top-k most confident
+                            # masked positions, with k = num_transfer_tokens[j, i].
+                            for j in range(bs):
+                                num_tokens = num_transfer_tokens[j, i].item()
+                                if num_tokens > 0:
+                                    _, sel = torch.topk(confidence[j], k=num_tokens)
+                                    transfer_index[j, sel] = True
 
                         # --- Cache p_i^com for positions being committed NOW ---
                         # transfer_index[:, prompt_len:] marks which completion positions
@@ -362,12 +405,21 @@ class SelfDistillTrainer(GRPOTrainer):
 
                     # Save token-id state AFTER this denoising step
                     trajectory_states.append(x.clone())
+                    block_of_step.append(num_block)
                     global_step += 1
+
+                    # Fast-dLLM: stop early once every row has fully decoded this block.
+                    if remasking == "fast_dllm" and not (x[:, start_idx:end_idx] == mask_id).any():
+                        break
 
             # Stack to [T+1, bs, seq_len]
             trajectory_states = torch.stack(trajectory_states, dim=0)
+            block_of_step = torch.tensor(block_of_step, dtype=torch.long, device=device)  # [T]
 
-            return x, trajectory_states, commit_softmax_values, commit_softmax_indices, commit_steps
+            return (
+                x, trajectory_states, commit_softmax_values, commit_softmax_indices,
+                commit_steps, block_of_step,
+            )
 
     # ------------------------------------------------------------------
     # Override _generate_and_score_completions to use new generate
@@ -406,11 +458,22 @@ class SelfDistillTrainer(GRPOTrainer):
         # ---------- Generation with trajectory caching ----------
         with unwrap_model_for_generation(self.model_wrapped, self.accelerator) as unwrapped_model:
             generation_batch_size = self.args.generation_batch_size
+            # fast_dllm uses a data-dependent denoising schedule shared across the batch
+            # (block_of_step / commit_steps are per-step indices). Splitting the per-device
+            # batch into multiple generation sub-batches would give them inconsistent
+            # schedules that cannot be concatenated, so require a single sub-batch.
+            if self.args.remasking == "fast_dllm" and prompt_ids.size(0) > generation_batch_size:
+                raise ValueError(
+                    "fast_dllm rollout decoding needs the whole per-device batch generated "
+                    f"in one call (shared denoising schedule). Set generation_batch_size "
+                    f">= per-device batch ({prompt_ids.size(0)}); got {generation_batch_size}."
+                )
             all_final_ids = []
             all_traj_states = []
             all_commit_vals = []
             all_commit_idx = []
             all_commit_steps = []
+            all_block_of_step = []
 
             # Generation needs no gradients; the SD loss re-runs ONE forward with grad
             # in _sd_loss_at_step. Without no_grad here, PyTorch retains activations for
@@ -420,23 +483,27 @@ class SelfDistillTrainer(GRPOTrainer):
                     end_i = min(i + generation_batch_size, prompt_ids.size(0))
                     batch_prompt_ids = prompt_ids[i:end_i]
 
-                    final_ids, traj_states, c_vals, c_idx, c_steps = self.generate_with_trajectory(
-                        model=unwrapped_model,
-                        prompt=batch_prompt_ids,
-                        steps=steps,
-                        gen_length=gen_length,
-                        block_length=block_length,
-                        temperature=temperature,
-                        cfg_scale=cfg_scale,
-                        remasking=self.args.remasking,
-                        mask_id=self.args.mask_id,
-                        top_k_cache=self.sd_top_k_cache,
+                    final_ids, traj_states, c_vals, c_idx, c_steps, blk_of_step = (
+                        self.generate_with_trajectory(
+                            model=unwrapped_model,
+                            prompt=batch_prompt_ids,
+                            steps=steps,
+                            gen_length=gen_length,
+                            block_length=block_length,
+                            temperature=temperature,
+                            cfg_scale=cfg_scale,
+                            remasking=self.args.remasking,
+                            mask_id=self.args.mask_id,
+                            top_k_cache=self.sd_top_k_cache,
+                            threshold=self.sd_train_threshold,
+                        )
                     )
                     all_final_ids.append(final_ids)         # [bs_i, seq_len]
                     all_traj_states.append(traj_states)     # [T+1, bs_i, seq_len]
                     all_commit_vals.append(c_vals)          # [bs_i, gen_len, top_k]
                     all_commit_idx.append(c_idx)            # [bs_i, gen_len, top_k]
                     all_commit_steps.append(c_steps)        # [bs_i, gen_len]
+                    all_block_of_step.append(blk_of_step)   # [T]
 
                     del batch_prompt_ids
                     torch.cuda.empty_cache()
@@ -449,6 +516,10 @@ class SelfDistillTrainer(GRPOTrainer):
         commit_softmax_values = torch.cat(all_commit_vals, dim=0)  # [bs, gen_len, top_k]
         commit_softmax_indices = torch.cat(all_commit_idx, dim=0)  # [bs, gen_len, top_k]
         commit_steps = torch.cat(all_commit_steps, dim=0)          # [bs, gen_len]
+        # block_of_step is shared across the batch (lockstep schedule). Fixed-step sub-batches
+        # all share the same schedule; fast_dllm is single-sub-batch (guarded above). Take the
+        # first; all_traj_states having been cat-able on dim=1 already implies equal T.
+        block_of_step = all_block_of_step[0]                        # [T]
 
         # ---------- Extract completions ----------
         prompt_length = prompt_ids.size(1)
@@ -601,6 +672,7 @@ class SelfDistillTrainer(GRPOTrainer):
             "commit_softmax_values": commit_softmax_values,    # [bs, gen_len, top_k]
             "commit_softmax_indices": commit_softmax_indices,  # [bs, gen_len, top_k]
             "commit_steps": commit_steps,                      # [bs, gen_len]
+            "block_of_step": block_of_step,                    # [T]
         }
 
     # ------------------------------------------------------------------
@@ -647,6 +719,11 @@ class SelfDistillTrainer(GRPOTrainer):
         commit_softmax_values = inputs["commit_softmax_values"]  # [bs, gen_len, top_k]
         commit_softmax_indices = inputs["commit_softmax_indices"]# [bs, gen_len, top_k]
         commit_steps = inputs["commit_steps"]                    # [bs, gen_len]
+        # Per-step -> block map. For fixed-step decoding block_of_step[t] == t // steps_per_block
+        # exactly, so this is a no-op vs. the old division; for fast_dllm the steps-per-block is
+        # data-dependent and the division would be wrong, so this map is required. Fall back to
+        # the division when absent (older cached batches).
+        block_of_step = inputs.get("block_of_step", None)        # [T] or None
 
         T = trajectory_states.shape[0] - 1   # total number of denoising steps
         bs, gen_len = commit_steps.shape
@@ -668,7 +745,7 @@ class SelfDistillTrainer(GRPOTrainer):
             loss = self._sd_loss_at_step(
                 model, trajectory_states, commit_softmax_values, commit_softmax_indices,
                 commit_steps, completion_mask, sd_weights, prompt_len, t_sampled,
-                steps_per_block, block_length, self.sd_raw_rewards,
+                steps_per_block, block_length, self.sd_raw_rewards, block_of_step,
             )
             # MC correction: multiply by T to keep expectation unbiased
             # loss = loss * T
@@ -684,7 +761,7 @@ class SelfDistillTrainer(GRPOTrainer):
                 total_loss = total_loss + self._sd_loss_at_step(
                     model, trajectory_states, commit_softmax_values, commit_softmax_indices,
                     commit_steps, completion_mask, sd_weights, prompt_len, t_vec,
-                    steps_per_block, block_length, self.sd_raw_rewards,
+                    steps_per_block, block_length, self.sd_raw_rewards, block_of_step,
                 )
             # loss = total_loss
             loss = total_loss / T  # Average over steps to keep scale consistent
@@ -711,9 +788,10 @@ class SelfDistillTrainer(GRPOTrainer):
         weights,                # [bs], V(y^0): raw correctness {0,2} or signed advantages
         prompt_len: int,
         t: torch.Tensor,        # [bs] — per-sample step index
-        steps_per_block: int,   # steps allocated per block
+        steps_per_block: int,   # steps allocated per block (fixed-step only)
         block_length: int,      # tokens per block
         raw_rewards: bool = True,  # True: weights are raw correctness; False: signed advantages
+        block_of_step: torch.Tensor = None,  # [T] per-step block index (required for fast_dllm)
     ) -> torch.Tensor:
         """
         Compute the self-distillation KL loss for per-sample sampled steps t.
@@ -742,8 +820,13 @@ class SelfDistillTrainer(GRPOTrainer):
         completion_logits = logits[:, prompt_len:, :].float()  # [bs, gen_len, vocab]
         student_log_softmax = F.log_softmax(completion_logits, dim=-1)  # [bs, gen_len, vocab]
 
-        # Which block does each sampled step t belong to?
-        t_block = t // steps_per_block  # [bs]
+        # Which block does each sampled step t belong to? With a recorded per-step block map
+        # this is exact for both fixed-step and fast_dllm (variable steps/block); without it
+        # (older cached batches) fall back to the fixed-step division.
+        if block_of_step is not None:
+            t_block = block_of_step[t]  # [bs]
+        else:
+            t_block = t // steps_per_block  # [bs]
 
         # Which block does each completion position belong to?
         pos_block = torch.arange(gen_len, device=device) // block_length  # [gen_len]

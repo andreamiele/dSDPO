@@ -3,8 +3,11 @@ export LOGDIR=${LOGDIR:-checkpoints}
 mkdir -p $LOGDIR
 
 DATASET="gsm8k"
+# Config + run-name prefix are overridable via env (defaults reproduce prior behaviour).
+CONFIG=${CONFIG:-slurm_scripts/self_distill_test.yaml}
+RUN_PREFIX=${RUN_PREFIX:-sd_${DATASET}_test_2gpu}
 # Unique per SLURM job (falls back to a timestamp when run outside SLURM)
-RUN_NAME=sd_${DATASET}_test_2gpu_${SLURM_JOB_ID:-$(date +%Y%m%d_%H%M%S)}
+RUN_NAME=${RUN_PREFIX}_${SLURM_JOB_ID:-$(date +%Y%m%d_%H%M%S)}
 MODEL_PATH=GSAI-ML/LLaDA-8B-Instruct
 NUM_ITER=4 # number of policy gradient inner updates iterations
 
@@ -15,7 +18,7 @@ MASTER_PORT=$(( 10000 + (${SLURM_JOB_ID:-0} % 20000) ))
 accelerate launch \
     --config_file accelerate_2gpu.yaml \
     --main_process_port ${MASTER_PORT} self_distill_train.py \
-    --config slurm_scripts/self_distill_test.yaml \
+    --config $CONFIG \
     --model_path $MODEL_PATH \
     --dataset $DATASET \
     --run_name $RUN_NAME \
