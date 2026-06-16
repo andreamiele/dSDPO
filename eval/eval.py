@@ -78,11 +78,11 @@ def evaluate(
         questions = batch["questions"]
         prompts = batch["prompts"]
 
-        if remasking == "fast_dllm":
+        if remasking in ("fast_dllm", "fast_dllm_entropy"):
             res = generate_unified(
                 model,
                 input_ids,
-                remasking="fast_dllm",
+                remasking=remasking,
                 thres=threshold,
                 gen_length=gen_length,
                 block_length=block_length,
@@ -220,8 +220,9 @@ if __name__ == "__main__":
     parser.add_argument("--dont_use_box", action="store_true")
     parser.add_argument(
         "--remasking", type=str, default="low_confidence",
-        choices=["low_confidence", "random", "fast_dllm"],
-        help="decoding strategy; fast_dllm = confidence-threshold (Fast-dLLM)",
+        choices=["low_confidence", "random", "fast_dllm", "fast_dllm_entropy"],
+        help="decoding strategy; fast_dllm = confidence-threshold (Fast-dLLM), "
+             "fast_dllm_entropy = entropy-threshold (dParallel native); both use --threshold",
     )
     parser.add_argument(
         "--threshold", type=float, default=0.9,
@@ -281,7 +282,12 @@ if __name__ == "__main__":
         model_name = model_name + f"_{args.suffix}"
 
     os.makedirs(args.output_dir, exist_ok=True)
-    decode_tag = f"fastdllm-thr{args.threshold}" if args.remasking == "fast_dllm" else str(args.diffusion_steps)
+    if args.remasking == "fast_dllm":
+        decode_tag = f"fastdllm-thr{args.threshold}"
+    elif args.remasking == "fast_dllm_entropy":
+        decode_tag = f"fastdllm-ent-thr{args.threshold}"
+    else:
+        decode_tag = str(args.diffusion_steps)
     filename = f"{args.output_dir}/{args.dataset}_{model_name}_{args.gen_length}_{decode_tag}_{dist.get_rank()}_generations.json"
     print(f"Saving generations to {filename}")
 

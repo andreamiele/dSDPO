@@ -53,7 +53,7 @@ def generate_unified(
     """Generate completions with the requested remasking strategy."""
 
     # Validate inputs
-    if remasking in ("fast_dllm", "TCT"):
+    if remasking in ("fast_dllm", "TCT", "fast_dllm_entropy"):
         if thres is None:
             raise ValueError(f"thres must be provided for remasking='{remasking}'")
     elif remasking in ("low_confidence", "random"):
@@ -133,6 +133,10 @@ def generate_unified(
             if remasking == "fast_dllm":
                 unmask = _fast_dllm_unmask(
                     block_mask_index, probs, x0, block_slice, thres
+                )
+            elif remasking == "fast_dllm_entropy":
+                unmask = _fast_dllm_entropy_unmask(
+                    block_mask_index, probs, block_slice, thres
                 )
             elif remasking == "TCT":
                 unmask = _tct_unmask(
@@ -329,6 +333,45 @@ def _fast_dllm_unmask(
     need_fallback = block_mask_index.any(dim=-1) & ~unmask_local.any(dim=-1)
     if need_fallback.any():
         force_idx = torch.argmax(confidence_masked, dim=-1)
+        rows = need_fallback.nonzero(as_tuple=True)[0]
+        unmask_local[rows, force_idx[rows]] = True
+
+    unmask = torch.zeros(
+        (probs.shape[0], probs.shape[1]), dtype=torch.bool, device=probs.device
+    )
+    unmask[:, block_slice] = unmask_local
+    return unmask
+
+
+def _fast_dllm_entropy_unmask(
+    block_mask_index: torch.Tensor,
+    probs: torch.Tensor,
+    block_slice: slice,
+    thres: float | torch.Tensor,
+) -> torch.Tensor:
+    """Unmask masked positions whose predictive ENTROPY is below ``thres`` (nats),
+    with an argmin-entropy fallback so at least one token is unmasked per step.
+
+    This is dParallel's native decoder (arXiv:2509.26488): the certainty-forcing
+    objective minimizes predictive entropy, and inference commits low-entropy
+    (high-certainty) tokens in parallel. Entropy is the only difference from the
+    confidence variant ``_fast_dllm_unmask``; it does not use the sampled token x0.
+    Entropy uses natural log (nats), matching the paper's threshold convention.
+    """
+    # Per-position entropy in nats: H = -sum_v p_v log p_v  (clamp guards log(0)).
+    entropy = -(probs * torch.log(probs.clamp(min=1e-12))).sum(dim=-1)  # (B, L)
+
+    entropy_masked = entropy[:, block_slice].clone()
+    entropy_masked[~block_mask_index] = torch.inf  # non-masked positions never eligible
+
+    unmask_local = entropy_masked < thres
+    # Per-row fallback: a row that still has masked positions but selected nothing
+    # this step unmasks its single LOWEST-entropy masked position (argmin). Per row
+    # (not once for the whole batch) => independent of batch size, mirroring
+    # _fast_dllm_unmask's per-row argmax fallback.
+    need_fallback = block_mask_index.any(dim=-1) & ~unmask_local.any(dim=-1)
+    if need_fallback.any():
+        force_idx = torch.argmin(entropy_masked, dim=-1)
         rows = need_fallback.nonzero(as_tuple=True)[0]
         unmask_local[rows, force_idx[rows]] = True
 
