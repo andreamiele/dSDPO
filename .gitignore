@@ -47,7 +47,7 @@ eval_results/
 .env
 
 # runtime markers (auto-eval submission state)
-.eval_ckpt*_submitted
+.eval_*_submitted
 
 
 # log pdfs
