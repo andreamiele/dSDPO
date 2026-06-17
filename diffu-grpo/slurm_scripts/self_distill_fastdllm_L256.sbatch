@@ -28,8 +28,7 @@ export WANDB_PROJECT=dSDPO-self-distill
 
 export CONFIG=slurm_scripts/self_distill_fastdllm_L256.yaml
 export RUN_PREFIX=sd_gsm8k_fastdllm_L256robust
-# Robust (eval-matched) numeric correctness reward -- required at L=256, where the model writes
-# verbose answers ("142 questions per day", "$117") that the strict exact-match reward scored 0.
-export SD_ROBUST_CORRECTNESS=1
+# Robust (eval-matched) numeric correctness reward is now set via sd_robust_correctness: true in
+# the yaml (self_distill_train.py translates it to the SD_ROBUST_CORRECTNESS env var at startup).
 
 bash run_self_distill.sh

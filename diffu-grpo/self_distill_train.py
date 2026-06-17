@@ -17,6 +17,7 @@ Usage:
 """
 
 import torch
+import os
 import warnings
 from dataclasses import dataclass, field
 from typing import Optional
@@ -172,10 +173,29 @@ class SelfDistillConfig(DiffuGRPOConfig):
             )
         },
     )
+    sd_robust_correctness: bool = field(
+        default=False,
+        metadata={
+            "help": (
+                "Correctness reward scoring. False (default): strict exact-string-match between "
+                "the <answer> content and the bare-number ground truth (reproduces prior runs). "
+                "True: robust numeric extraction matching the eval scorer "
+                "(eval/parse_and_get_acc): \\boxed -> <answer> -> regex number -> numeric compare, "
+                "so verbose-but-correct answers ('142 questions per day', '$117') score correctly. "
+                "Important at L=256 (natural verbose answers), also usable at L=128. Plumbed to "
+                "reward_func.py via the SD_ROBUST_CORRECTNESS env var (set below)."
+            )
+        },
+    )
 
 
 def main(config: SelfDistillConfig, model_config: ModelConfig):
     set_random_seed(config.seed)
+
+    # Surface the robust-correctness flag to reward_func.correctness_reward_func, which reads it
+    # from the environment (reward functions don't receive the config object).
+    if config.sd_robust_correctness:
+        os.environ["SD_ROBUST_CORRECTNESS"] = "1"
 
     # --- Dataset & reward functions ---
     if config.dataset == "gsm8k":

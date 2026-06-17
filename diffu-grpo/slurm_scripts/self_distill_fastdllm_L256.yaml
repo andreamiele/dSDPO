@@ -75,6 +75,9 @@ sd_per_rollout_t: false    # SD-loss timestep sampling: false = t~U[0,T) (curren
                            # per-rollout valid-step sampling (fast_dllm only) so confident
                            # rollouts aren't under-sampled. sd_dead_rollout_frac is logged
                            # either way -> watch it to gauge the dilution before flipping on.
+sd_robust_correctness: true # robust eval-matched numeric correctness reward (handles verbose
+                           # answers like "142 questions per day"/"$117"). Required at L=256; the
+                           # strict exact-match default scored those 0 and starved the SD signal.
 random_masking: true
 p_mask_prompt: 0.15
 beta: 0.04
