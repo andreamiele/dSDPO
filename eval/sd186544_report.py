@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Fast-dLLM GSM8K sweep: fast_dllm-TRAINED run 186544 (ckpt-1000 / ckpt-2000) vs the
+low_confidence-TRAINED 185966 ck2000 -- both under the same fast_dllm eval decoder.
+acc% / mean-NFE per threshold. Missing cells print '-', so safe to run mid-sweep.
+"""
+import contextlib
+import glob
+import io
+import json
+import re
+
+from parse_and_get_acc import aggregate_results
+
+THRESHOLDS = [0.6, 0.7, 0.8, 0.9, 0.95, 0.99, 0.995]
+COLS = [
+    ("185966 ck2000 (low_conf-trained)", "eval_results/fastdllm/sd185966_ckpt2000"),
+    ("186544 ck1000 (fast_dllm-trained)", "eval_results/fastdllm/sd186544_ckpt1000"),
+    ("186544 ck2000 (fast_dllm-trained)", "eval_results/fastdllm/sd186544_ckpt2000"),
+]
+
+
+def acc(d):
+    if not glob.glob(f"{d}/*_generations.json"):
+        return None
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        aggregate_results(directory=d)
+    m = re.search(r"([0-9]+\.[0-9]+)%", buf.getvalue())
+    return float(m.group(1)) if m else None
+
+
+def nfe(d):
+    ns = [g["nfe"] for fp in glob.glob(f"{d}/*_generations.json")
+          for g in json.load(open(fp))["generations"] if g.get("nfe") is not None]
+    return (sum(ns) / len(ns)) if ns else None
+
+
+def cell(d):
+    a, n = acc(d), nfe(d)
+    return f"{a:5.2f} / {n:4.1f}" if a is not None else f"{'-':^11}"
+
+
+def main():
+    hdr = f"{'thr':>4} | " + " | ".join(f"{lab:^34}" for lab, _ in COLS)
+    print(hdr)
+    print("-" * len(hdr))
+    for thr in THRESHOLDS:
+        cells = [f"{cell(f'{base}/thr{thr}'):^34}" for _, base in COLS]
+        print(f"{thr:>4} | " + " | ".join(cells))
+    print("=" * len(hdr))
+    print("(cells = accuracy% / mean-NFE; all under fast_dllm eval decoder, L=256)")
+
+
+if __name__ == "__main__":
+    main()
