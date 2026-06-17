@@ -159,6 +159,19 @@ class SelfDistillConfig(DiffuGRPOConfig):
             )
         },
     )
+    sd_per_rollout_t: bool = field(
+        default=False,
+        metadata={
+            "help": (
+                "Per-rollout valid-step sampling of the SD-loss timestep t. Only active for "
+                "remasking='fast_dllm'. False (default): t ~ U[0,T) per rollout (current "
+                "behaviour). True: draw each t_b only from steps where rollout b still has a "
+                "committable position, so confident (fast-decoding) rollouts -- which idle in "
+                "the tail of each lockstep block window -- are not under-sampled. The "
+                "sd_dead_rollout_frac diagnostic is logged for fast_dllm runs either way."
+            )
+        },
+    )
 
 
 def main(config: SelfDistillConfig, model_config: ModelConfig):
@@ -253,6 +266,7 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
         sd_teacher_reg=config.sd_teacher_reg,
         sd_teacher_mix=config.sd_teacher_mix,
         sd_train_threshold=config.sd_train_threshold,
+        sd_per_rollout_t=config.sd_per_rollout_t,
     )
     # trainer = SelfDistillPGTrainer(**common_kwargs)
 

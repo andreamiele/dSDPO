@@ -105,6 +105,7 @@ class SelfDistillTrainer(GRPOTrainer):
         sd_teacher_reg: str = "none",
         sd_teacher_mix: float = 0.05,
         sd_train_threshold: float = 0.9,
+        sd_per_rollout_t: bool = False,
     ):
         super().__init__(
             model=model,
@@ -135,6 +136,11 @@ class SelfDistillTrainer(GRPOTrainer):
         # Confidence threshold for fast_dllm rollout decoding (args.remasking == "fast_dllm").
         # Ignored for low_confidence/random. Greedy rollouts => sampled-token confidence == max.
         self.sd_train_threshold = sd_train_threshold
+        # Per-rollout valid-step t-sampling for the SD loss. Only active for fast_dllm (the
+        # adaptive decoder whose rollout-speed variance causes the dilution). False => current
+        # uniform t ~ U[0,T) (byte-identical to before); the dead-fraction diagnostic is logged
+        # for fast_dllm runs regardless so the dilution is observable before flipping this on.
+        self.sd_per_rollout_t = sd_per_rollout_t
 
         if self.num_iterations > 1:
             warnings.warn(
@@ -735,8 +741,26 @@ class SelfDistillTrainer(GRPOTrainer):
         steps_per_block = max(1, T // num_blocks)
 
         # --- Sample one t per sample for MC reduction (lower variance, same cost) ---
+        dead_frac = None
         if self.sd_use_mc:
-            t_sampled = torch.randint(0, T, (bs,), device=device)  # [bs]
+            # fast_dllm decodes rollouts at different speeds but generation is lockstep-batched,
+            # so a confident rollout idles in the tail of each block's step-window. Under the
+            # default uniform t-draw those idle steps are "dead" (empty valid_mask) -> confident
+            # rollouts are systematically under-sampled. For fast_dllm we always compute the
+            # dead-fraction diagnostic, and -- if sd_per_rollout_t is on -- draw each t_b only
+            # from rollout b's live steps (loss math in _sd_loss_at_step is unchanged).
+            if self.args.remasking == "fast_dllm" and block_of_step is not None:
+                valid_step, dead_frac = self._valid_step_mask(
+                    commit_steps, completion_mask, block_of_step, T, block_length
+                )
+                if self.sd_per_rollout_t:
+                    w = valid_step.float()
+                    w[~valid_step.any(dim=1)] = 1.0   # dead rows -> uniform fallback (contrib 0)
+                    t_sampled = torch.multinomial(w, 1).squeeze(1)  # [bs], each in a live step
+                else:
+                    t_sampled = torch.randint(0, T, (bs,), device=device)  # [bs], unchanged
+            else:
+                t_sampled = torch.randint(0, T, (bs,), device=device)  # [bs]
         else:
             # Full sum over all t (expensive, for ablation only)
             t_sampled = None
@@ -774,8 +798,44 @@ class SelfDistillTrainer(GRPOTrainer):
         self._metrics[mode].setdefault("sd_weight_mean", []).append(
             self.accelerator.gather_for_metrics(sd_weights.detach().float()).mean().item()
         )
+        if dead_frac is not None:
+            # Share of (rollout, step) cells where a uniform t-draw yields no gradient: how much
+            # fast_dllm rollout-speed variance dilutes the loss. Logged even when sd_per_rollout_t
+            # is off, so you can see the dilution before deciding to enable the per-rollout sampler.
+            self._metrics[mode].setdefault("sd_dead_rollout_frac", []).append(dead_frac)
 
         return loss
+
+    def _valid_step_mask(self, commit_steps, completion_mask, block_of_step, T, block_length):
+        """Per-rollout map of which denoising steps carry a gradient.
+
+        valid_step[b, t] is True iff rollout b still has a committable completion position in
+        block_of_step[t] at step t -- exactly when _sd_loss_at_step's valid_mask would be
+        non-empty for (b, t). Equivalent to block_max_commit[b, block_of_step[t]] > t, where
+        block_max_commit[b, k] is the latest commit step among valid completion positions of
+        block k (-1 if none). Also returns the mean dead fraction = share of (b, t) cells with
+        no gradient = the expected fraction of dead draws under the default uniform t-sampler.
+        """
+        device = commit_steps.device
+        bs, gen_len = commit_steps.shape
+        num_blocks = max(1, gen_len // block_length)
+        pos_block = torch.arange(gen_len, device=device) // block_length  # [gen_len]
+
+        # commit step per completion position; -1 for non-completion / never-committed positions.
+        cs = commit_steps.clone()
+        cs[~completion_mask.bool()] = -1
+        cs[commit_steps < 0] = -1
+        block_max = torch.full((bs, num_blocks), -1, dtype=torch.long, device=device)
+        for k in range(num_blocks):
+            sel = pos_block == k
+            if sel.any():
+                block_max[:, k] = cs[:, sel].max(dim=1).values  # [bs]; -1 if block empty
+
+        steps = torch.arange(T, device=device)                  # [T]
+        bmc_at_step = block_max[:, block_of_step[:T]]            # [bs, T]: block-max for each step
+        valid_step = bmc_at_step > steps.unsqueeze(0)           # [bs, T] bool
+        dead_frac = (1.0 - valid_step.float().mean()).item()
+        return valid_step, dead_frac
 
     def _sd_loss_at_step(
         self,

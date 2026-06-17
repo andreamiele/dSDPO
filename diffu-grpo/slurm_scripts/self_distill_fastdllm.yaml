@@ -67,6 +67,10 @@ diffusion_steps: 128       # IGNORED for the rollout step-count under fast_dllm 
 generation_batch_size: 8
 remasking: fast_dllm       # <-- confidence-threshold rollout decoding during training
 sd_train_threshold: 0.9    # <-- fixed commit threshold (greedy rollouts => sampled==max conf)
+sd_per_rollout_t: false    # SD-loss timestep sampling: false = t~U[0,T) (current); true =
+                           # per-rollout valid-step sampling (fast_dllm only) so confident
+                           # rollouts aren't under-sampled. sd_dead_rollout_frac is logged
+                           # either way -> watch it to gauge the dilution before flipping on.
 random_masking: true
 p_mask_prompt: 0.15
 beta: 0.04
