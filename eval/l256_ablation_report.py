@@ -20,7 +20,7 @@ from parse_and_get_acc import aggregate_results, count_effective_tokens
 THRESHOLDS = [0.6, 0.7, 0.8, 0.9, 0.95]
 COLS = [
     ("186544 ck2000 (L=128 train)", "eval_results/fastdllm/sd186544_ckpt2000"),
-    ("186699 ck2000 (L=256 train)", "eval_results/fastdllm/sd186699_ckpt2000"),
+    ("186720 ck2000 (L=256 robust)", "eval_results/fastdllm/sd186720_ckpt2000"),
 ]
 
 

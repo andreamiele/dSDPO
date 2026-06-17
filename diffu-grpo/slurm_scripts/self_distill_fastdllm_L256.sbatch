@@ -27,6 +27,9 @@ export WANDB_DIR="$ARTIFACT_DIR/wandb"
 export WANDB_PROJECT=dSDPO-self-distill
 
 export CONFIG=slurm_scripts/self_distill_fastdllm_L256.yaml
-export RUN_PREFIX=sd_gsm8k_fastdllm_L256
+export RUN_PREFIX=sd_gsm8k_fastdllm_L256robust
+# Robust (eval-matched) numeric correctness reward -- required at L=256, where the model writes
+# verbose answers ("142 questions per day", "$117") that the strict exact-match reward scored 0.
+export SD_ROBUST_CORRECTNESS=1
 
 bash run_self_distill.sh
