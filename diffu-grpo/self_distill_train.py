@@ -187,6 +187,20 @@ class SelfDistillConfig(DiffuGRPOConfig):
             )
         },
     )
+    sd_exclude_eos: bool = field(
+        default=False,
+        metadata={
+            "help": (
+                "Exclude the first-EOS position from the SD loss (completion_mask uses < eos_idx "
+                "instead of <= eos_idx). False (default): include EOS (original). True: drop it. "
+                "The EOS commitment (after </answer>) is a sharp, near-deterministic self-teacher; "
+                "distilling it sharpens the model's stopping distribution and collapses "
+                "effective-length variance (the L=256 rigidification: CV 0.07 vs ~0.32 at L=128). "
+                "Excluding it lets the base model's adaptive EOS prior survive. No-op for rows with "
+                "no EOS. Aimed at fixing the L=256 length mode-collapse without a hard length cap."
+            )
+        },
+    )
 
 
 def main(config: SelfDistillConfig, model_config: ModelConfig):
@@ -287,6 +301,7 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
         sd_teacher_mix=config.sd_teacher_mix,
         sd_train_threshold=config.sd_train_threshold,
         sd_per_rollout_t=config.sd_per_rollout_t,
+        sd_exclude_eos=config.sd_exclude_eos,
     )
     # trainer = SelfDistillPGTrainer(**common_kwargs)
 

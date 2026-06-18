@@ -106,6 +106,7 @@ class SelfDistillTrainer(GRPOTrainer):
         sd_teacher_mix: float = 0.05,
         sd_train_threshold: float = 0.9,
         sd_per_rollout_t: bool = False,
+        sd_exclude_eos: bool = False,
     ):
         super().__init__(
             model=model,
@@ -141,6 +142,12 @@ class SelfDistillTrainer(GRPOTrainer):
         # uniform t ~ U[0,T) (byte-identical to before); the dead-fraction diagnostic is logged
         # for fast_dllm runs regardless so the dilution is observable before flipping this on.
         self.sd_per_rollout_t = sd_per_rollout_t
+        # Exclude the first-EOS position from the SD loss (completion_mask: < eos_idx instead of
+        # <= eos_idx). The EOS prediction (after </answer>) is near-deterministic => a sharp,
+        # consistent self-teacher; distilling it actively sharpens the model's stopping
+        # distribution and collapses effective-length variance (L=256 rigidification). Excluding
+        # it lets the base model's adaptive EOS prior survive. No-op when a row has no EOS.
+        self.sd_exclude_eos = sd_exclude_eos
 
         if self.num_iterations > 1:
             warnings.warn(
@@ -532,12 +539,17 @@ class SelfDistillTrainer(GRPOTrainer):
         prompt_ids = prompt_completion_ids[:, :prompt_length]
         completion_ids = prompt_completion_ids[:, prompt_length:]
 
-        # Mask tokens after first EOS
+        # Mask tokens after first EOS. sd_exclude_eos flips <= to < so the EOS position itself is
+        # dropped from the loss (see __init__: avoids over-distilling the sharp EOS commitment).
+        # When a row has no EOS, eos_idx == gen_length, so < and <= are identical there (no-op).
         is_eos = completion_ids == self.processing_class.eos_token_id
         eos_idx = torch.full((is_eos.size(0),), is_eos.size(1), dtype=torch.long, device=device)
         eos_idx[is_eos.any(dim=1)] = is_eos.int().argmax(dim=1)[is_eos.any(dim=1)]
         seq_indices = torch.arange(is_eos.size(1), device=device).expand(is_eos.size(0), -1)
-        completion_mask = (seq_indices <= eos_idx.unsqueeze(1)).int()
+        if self.sd_exclude_eos:
+            completion_mask = (seq_indices < eos_idx.unsqueeze(1)).int()
+        else:
+            completion_mask = (seq_indices <= eos_idx.unsqueeze(1)).int()
 
         # ---------- Reward computation ----------
         completions_text = self.processing_class.batch_decode(

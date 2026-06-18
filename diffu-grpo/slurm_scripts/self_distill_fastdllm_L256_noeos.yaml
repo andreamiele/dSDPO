@@ -1,0 +1,88 @@
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: gsm8k
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+# num_generations == per_device_train_batch_size (=4): each device batch is ONE
+# prompt x 4 generations, so no cross-prompt padding during LLaDA generation.
+# generation_batch_size (8) >= per-device batch (4) => fast_dllm runs as ONE
+# generation sub-batch (required: it shares a single denoising schedule).
+num_generations: 4
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_gsm8k_fastdllm_2gpu
+output_dir: checkpoints/sd_gsm8k_fastdllm_2gpu
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 6
+
+# Diffusion-specific  --  exact copy of 186720 (L=256 robust) EXCEPT sd_exclude_eos: true.
+# Tests whether dropping the sharp first-EOS commitment from the SD loss restores effective-length
+# variance (186720 collapsed to CV ~0.07 -- writes ~227 tokens for every problem regardless of
+# difficulty). Everything else (L=256, fast_dllm thr0.9, robust reward, JSD, no trust-region,
+# sd_per_rollout_t=false) is identical to 186720.
+max_completion_length: 256
+max_prompt_length: 200
+block_length: 32           # -> 256/32 = 8 blocks
+diffusion_steps: 256       # IGNORED under fast_dllm (data-dependent rollout step-count).
+generation_batch_size: 8
+remasking: fast_dllm
+sd_train_threshold: 0.9
+sd_per_rollout_t: false
+sd_robust_correctness: true
+sd_exclude_eos: true       # <-- THE knob under test: completion_mask uses < eos_idx (drop EOS)
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.04
+epsilon: 0.5
+num_iterations: 4
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
+sd_raw_rewards: true
+
+sd_teacher_reg: none
+sd_teacher_mix: 0.05
+sd_divergence: jsd
+sd_jsd_beta: 0.5
