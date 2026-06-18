@@ -7,5 +7,5 @@ CUDA_VISIBLE_DEVICES=0,1 torchrun \
   --gen_length 128 \
   --diffusion_steps 32 \
   --model_path GSAI-ML/LLaDA-8B-Instruct \
-  --checkpoint_path /users/staff/dmi-dmi/xu0005/d1/diffu-grpo/checkpoints/sd_gsm8k_larger_ref_kl_2gpu/checkpoint-1868 \
+  --checkpoint_path /users/staff/dmi-dmi/xu0005/d1/diffu-grpo/checkpoints/sd_gsm8k_jsd_reg_teacher/checkpoint-1868 \
   --output_dir eval_results/sd_gsm8k_test
