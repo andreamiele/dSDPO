@@ -40,9 +40,14 @@ if [ ! -f "$KEEP/adapter_model.safetensors" ]; then
 fi
 ls -la "$KEEP/adapter_model.safetensors" || { echo "ADAPTER MISSING: $TAG"; exit 1; }
 
-for THR in 0.6 0.7 0.8 0.9 0.95; do
+for THR in ${THRS:-0.6 0.7 0.8 0.9 0.95}; do
   OUT="eval_results/fastdllm/${TAG}/thr${THR}"
   mkdir -p "$OUT"
+  # Idempotent: skip thresholds already done (e.g. on resubmit after a crash).
+  if ls "$OUT"/*_generations.json >/dev/null 2>&1; then
+    echo "---- thr=${THR} already has results, skipping ----"
+    continue
+  fi
   echo "================ fast_dllm | ${TAG} | thr=${THR} | L=256 (greedy) ================"
   torchrun --nproc_per_node 2 --master_port $PORT eval.py \
     --dataset gsm8k --batch_size 8 --gen_length 256 --block_length 32 \

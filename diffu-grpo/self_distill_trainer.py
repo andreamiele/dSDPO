@@ -641,6 +641,14 @@ class SelfDistillTrainer(GRPOTrainer):
         self._metrics[mode]["reward"].append(rewards.mean().item())
         self._metrics[mode]["reward_std"].append(std_grouped.mean().item())
 
+        # Mean NFE (forward-pass count to fully decode the canvas), per rollout = last commit
+        # step + 1. Data-dependent under fast_dllm -- this is the cheap-decoding axis we Pareto
+        # the eval against, so log it during training too; it equals the fixed T for
+        # low_confidence/random decoding. Matches the eval NFE semantics.
+        nfe_per_rollout = commit_steps.max(dim=1).values.float() + 1.0          # [bs]
+        mean_nfe = self.accelerator.gather_for_metrics(nfe_per_rollout).mean().item()
+        self._metrics[mode].setdefault("nfe", []).append(mean_nfe)
+
         if self.log_completions and self.state.global_step % self.args.logging_steps == 0:
             prompts_to_log = gather_object(prompts_text)
             completions_to_log = gather_object(completions_text)
