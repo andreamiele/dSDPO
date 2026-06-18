@@ -44,8 +44,8 @@ gradient_checkpointing_kwargs:
 
 resume_from_checkpoint: false
 
-run_name: sd_gsm8k_with_ref_2gpu
-output_dir: checkpoints/sd_gsm8k_with_ref_2gpu
+run_name: sd_gsm8k_jsd_reg_teacher
+output_dir: checkpoints/sd_gsm8k_jsd_reg_teacher
 
 save_steps: 100
 save_strategy: steps
@@ -60,11 +60,25 @@ generation_batch_size: 4
 remasking: low_confidence
 random_masking: true
 p_mask_prompt: 0.15
-beta: 0.04
+# beta: 0.04
+beta: 0.2
 epsilon: 0.5
-num_iterations: 4
+# num_iterations: 4
+num_iterations: 1
 
 # Self-distillation specific
 sd_top_k_cache: 32
 sd_lambda: 1.0
 sd_use_mc: true
+
+# Teacher regularization (SDPO arXiv:2601.20802 §2.3, ported from lasgroup/SDPO):
+# trust-region teacher = logit-space lerp(ref=init, student, sd_teacher_mix), cached during
+# generation. EXPERIMENT = SDPO-faithful config: trust-region teacher + JSD divergence.
+# Follow-up to job 185054 (trust-region + reverse-KL), which prevented the hard zero-flatline
+# death but still soft-collapsed (reward peaked ~2.4 then decayed to ~0.5, degenerate repeated
+# <reasoning>). Reverse-KL is mode-seeking; JSD is symmetric/mass-covering -> counters it.
+sd_teacher_reg: trust-region   # | none | trust-region
+sd_teacher_mix: 0.05           # (1-mix)*ref + mix*student in logit space; small => ~init
+                               # (INERT when sd_teacher_reg: none)
+sd_divergence: jsd             # SDPO-faithful: symmetric generalized JSD, not mode-seeking
+sd_jsd_beta: 0.5               # SDPO alpha; only used when sd_divergence: jsd

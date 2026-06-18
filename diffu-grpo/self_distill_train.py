@@ -169,6 +169,10 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
         sd_top_k_cache=config.sd_top_k_cache,
         sd_lambda=config.sd_lambda,
         sd_use_mc=config.sd_use_mc,
+        sd_divergence=config.sd_divergence,
+        sd_jsd_beta=config.sd_jsd_beta,
+        sd_teacher_reg=config.sd_teacher_reg,
+        sd_teacher_mix=config.sd_teacher_mix,
     )
 
     if config.save_steps % config.num_iterations != 0:

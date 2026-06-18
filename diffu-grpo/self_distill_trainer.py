@@ -64,6 +64,20 @@ class SelfDistillTrainer(GRPOTrainer):
         sd_lambda (float): Weight on self-distillation loss relative to reward signal.
                            Set to 1.0 to use SD loss only (no PPO-clip term).
         sd_use_mc (bool): Use Monte Carlo step sampling (default True, recommended).
+
+        sd_divergence (str): 'kl' (default, reverse-KL KL(student||teacher), mode-seeking) or
+                           'jsd' (generalized Jensen-Shannon, Agarwal et al. 2024; symmetric/
+                           bounded). For 'jsd', sd_jsd_beta is SDPO's alpha coefficient.
+        sd_jsd_beta (float): JSD mixing coefficient (default 0.5 = symmetric JSD).
+        sd_teacher_reg (str): Teacher regularization (SDPO arXiv:2601.20802 §2.3, ported from
+                           lasgroup/SDPO). 'none' (default) caches the raw self-teacher (original
+                           behaviour). 'trust-region' caches, during generation, a teacher whose
+                           logits are lerp(ref, student, sd_teacher_mix) = (1-mix)*p_init_logits
+                           + mix*p_student_logits, with the frozen initial model (LoRA adapter
+                           disabled). Keeps the teacher sharp and anchored to init so it cannot
+                           drift with the student into collapse. One extra forward per gen step.
+        sd_teacher_mix (float): Trust-region mixing coefficient (SDPO mix_coef, default 0.05).
+                           Small => teacher ~ frozen init model; 1.0 => raw self-teacher.
     """
 
     def __init__(
@@ -81,6 +95,10 @@ class SelfDistillTrainer(GRPOTrainer):
         sd_top_k_cache: int = DEFAULT_TOP_K_CACHE,
         sd_lambda: float = 1.0,
         sd_use_mc: bool = True,
+        sd_divergence: str = "jsd",
+        sd_jsd_beta: float = 0.5,
+        sd_teacher_reg: str = "trust-region",
+        sd_teacher_mix: float = 0.05,
     ):
         super().__init__(
             model=model,
@@ -97,6 +115,18 @@ class SelfDistillTrainer(GRPOTrainer):
         self.sd_top_k_cache = sd_top_k_cache
         self.sd_lambda = sd_lambda
         self.sd_use_mc = sd_use_mc
+
+        if sd_divergence not in ("kl", "jsd"):
+            raise ValueError(f"sd_divergence must be 'kl' or 'jsd', got {sd_divergence!r}")
+        self.sd_divergence = sd_divergence
+        self.sd_jsd_beta = sd_jsd_beta
+
+        if sd_teacher_reg not in ("none", "trust-region"):
+            raise ValueError(
+                f"sd_teacher_reg must be 'none' or 'trust-region', got {sd_teacher_reg!r}"
+            )
+        self.sd_teacher_reg = sd_teacher_reg
+        self.sd_teacher_mix = sd_teacher_mix
 
         if self.num_iterations > 1:
             warnings.warn(
@@ -140,82 +170,6 @@ class SelfDistillTrainer(GRPOTrainer):
             num_transfer_tokens[mask] += 1
             
         return num_transfer_tokens.to(torch.int64)
-
-    def forward_process(self, batch, prompt_index, mask_id, seed=None):
-        set_seed(seed)
-        b, l = batch.shape
-        t_p = torch.ones(b, device=batch.device) * self.args.p_mask_prompt
-
-        random_matrix = torch.rand((b, l), device=batch.device)
-        
-        is_mask_prompt = prompt_index & (random_matrix < t_p.unsqueeze(1))
-        is_mask_completion = ~prompt_index
-        is_mask = is_mask_prompt | is_mask_completion
-        
-        noisy_batch = torch.where(is_mask, mask_id, batch)
-        p_mask = torch.where(
-            prompt_index,
-            t_p.unsqueeze(1),
-            torch.ones_like(t_p).unsqueeze(1),
-        )
-        return noisy_batch, p_mask
-
-    def get_logits(self, model, batch, prompt_index, cfg_scale, mask_id):
-        if cfg_scale > 0.0:
-            assert len(prompt_index) == batch.shape[1]
-            prompt_index = prompt_index.unsqueeze(0).repeat(batch.shape[0], 1)
-            un_batch = batch.clone()
-            un_batch[prompt_index] = mask_id
-            batch = torch.cat([batch, un_batch])
-        logits = model(batch).logits
-        if cfg_scale > 0.0:
-            logits, un_logits = torch.chunk(logits, 2, dim=0)
-            logits = un_logits + (cfg_scale + 1) * (logits - un_logits)
-        return logits
-
-    def _get_per_token_logps(self, model, input_ids, logits_to_keep, mask_seeds):
-        """Calculate per-token log probabilities (copied from DiffuGRPOTrainer)."""
-        num_iterations, batch_size, seq_len = input_ids.size()
-        device = input_ids.device
-        
-        # Verify mask_seeds length: one seed per iteration
-        assert (
-            len(mask_seeds) == num_iterations
-        ), f"Expected mask_seeds length to be {num_iterations}, got {len(mask_seeds)}"
-
-        prompt_length = seq_len - logits_to_keep
-        prompt_index = torch.zeros(seq_len, dtype=torch.bool, device=device)
-        prompt_index[:prompt_length] = True
-
-        all_perturbed_seqs = []
-        all_expanded_inputs = []
-        for iter_idx, mask_seed in enumerate(mask_seeds):
-            expanded_input = input_ids[iter_idx]
-            perturbed_seq, _ = self.forward_process(
-                expanded_input, prompt_index, self.args.mask_id, seed=mask_seed
-            )
-            all_perturbed_seqs.append(perturbed_seq)
-            all_expanded_inputs.append(expanded_input)
-
-        perturbed_seq = torch.cat(all_perturbed_seqs, dim=0)
-        expanded_input = torch.cat(all_expanded_inputs, dim=0)
-
-        logits = self.get_logits(
-            model, perturbed_seq, prompt_index, self.args.cfg_scale, self.args.mask_id
-        )
-
-        completion_logits = logits[:, -logits_to_keep:, :]
-        completion_targets = expanded_input[:, -logits_to_keep:]
-        flat_logits = completion_logits.reshape(-1, completion_logits.size(-1))
-        flat_targets = completion_targets.reshape(-1)
-        loss = F.cross_entropy(flat_logits, flat_targets, reduction="none")
-
-        completion_log_probs = -loss.view(num_iterations * batch_size, logits_to_keep)
-        per_token_logps = completion_log_probs.view(num_iterations, batch_size, logits_to_keep)
-
-        del perturbed_seq, logits, all_perturbed_seqs, all_expanded_inputs
-        torch.cuda.empty_cache()
-        return per_token_logps.to(torch.float32)
 
     def _prepare_inputs(
         self, inputs: dict[str, Union[torch.Tensor, Any]]
@@ -326,8 +280,28 @@ class SelfDistillTrainer(GRPOTrainer):
                         # Commitment softmax for completion positions (before committing)
                         # p_i^com = softmax(logits[:, prompt_len+i, :]) at this step
                         completion_logits = logits[:, prompt_len:, :].float()       # [bs, gen_len, V]
-                        completion_softmax = F.softmax(completion_logits, dim=-1)   # [bs, gen_len, V]
-
+                        
+                        if self.sd_teacher_reg == "trust-region":
+                            # SDPO trust-region teacher (arXiv:2601.20802 §2.3, ported from
+                            # lasgroup/SDPO's TrustRegionTeacher): the cached teacher distribution
+                            # is a logit-space interpolation of the frozen initial model (LoRA
+                            # adapter disabled) and the current student at this state:
+                            #   teacher_logits = lerp(ref, student, mix) = (1-mix)*ref + mix*student
+                            # The rollout is still SAMPLED from the student `logits` below; only the
+                            # cached distillation TARGET is regularized. One extra forward per step.
+                            with self.accelerator.unwrap_model(model).disable_adapter():
+                                ref_logits = model(x).logits                        # [bs, seq_len, V]
+                            
+                            teacher_logits = torch.lerp(
+                                ref_logits[:, prompt_len:, :].float(),
+                                completion_logits,
+                                self.sd_teacher_mix,
+                            )                                                       # [bs, gen_len, V]
+                            completion_softmax = F.softmax(teacher_logits, dim=-1)  # regularized teacher
+                            del ref_logits, teacher_logits
+                        else:
+                            completion_softmax = F.softmax(completion_logits, dim=-1)   # self-teacher
+                        
                         # --- Sampling (identical to parent) ---
                         logits_with_noise = self.add_gumbel_noise(
                             logits, temperature=temperature, dtype=dtype
@@ -439,17 +413,19 @@ class SelfDistillTrainer(GRPOTrainer):
                     end_i = min(i + generation_batch_size, prompt_ids.size(0))
                     batch_prompt_ids = prompt_ids[i:end_i]
 
-                    final_ids, traj_states, c_vals, c_idx, c_steps = self.generate_with_trajectory(
-                        model=unwrapped_model,
-                        prompt=batch_prompt_ids,
-                        steps=steps,
-                        gen_length=gen_length,
-                        block_length=block_length,
-                        temperature=temperature,
-                        cfg_scale=cfg_scale,
-                        remasking=self.args.remasking,
-                        mask_id=self.args.mask_id,
-                        top_k_cache=self.sd_top_k_cache,
+                    final_ids, traj_states, c_vals, c_idx, c_steps = (
+                        self.generate_with_trajectory(
+                            model=unwrapped_model,
+                            prompt=batch_prompt_ids,
+                            steps=steps,
+                            gen_length=gen_length,
+                            block_length=block_length,
+                            temperature=temperature,
+                            cfg_scale=cfg_scale,
+                            remasking=self.args.remasking,
+                            mask_id=self.args.mask_id,
+                            top_k_cache=self.sd_top_k_cache,
+                        )
                     )
                     all_final_ids.append(final_ids)         # [bs_i, seq_len]
                     all_traj_states.append(traj_states)     # [T+1, bs_i, seq_len]
@@ -596,28 +572,6 @@ class SelfDistillTrainer(GRPOTrainer):
                     }
                     wandb.log({"completions": wandb.Table(dataframe=pd.DataFrame(table))})
 
-        # ---------- KL regularization: reference model log-probs ----------
-        logits_to_keep = completion_ids.size(1)
-        prompt_completion_ids_full = torch.cat([prompt_ids, completion_ids], dim=1)
-        if getattr(self.args, "random_masking", True):
-            kl_mask_seeds = torch.randint(0, 2**12, (self.num_iterations,), device=device).tolist()
-        else:
-            kl_mask_seeds = [42] * self.num_iterations
-
-        ref_per_token_logps = None
-        if self.beta != 0.0:
-            # Expand to [num_iterations, bs, seq_len] and compute ref log-probs for all
-            # iterations at once, using a distinct mask seed per iteration (matching
-            # diffu_grpo_trainer behaviour so each inner update sees a different masking).
-            pc_expanded = prompt_completion_ids_full.unsqueeze(0).expand(
-                self.num_iterations, -1, -1
-            )  # [num_iterations, bs, seq_len]
-            with torch.no_grad():
-                with self.accelerator.unwrap_model(self.model).disable_adapter():
-                    ref_per_token_logps = self._get_per_token_logps(
-                        self.model, pc_expanded, logits_to_keep, kl_mask_seeds
-                    )  # [num_iterations, bs, gen_len]
-
         return {
             "prompt_ids": prompt_ids,
             "prompt_mask": prompt_mask,
@@ -629,9 +583,6 @@ class SelfDistillTrainer(GRPOTrainer):
             "commit_softmax_values": commit_softmax_values,    # [bs, gen_len, top_k]
             "commit_softmax_indices": commit_softmax_indices,  # [bs, gen_len, top_k]
             "commit_steps": commit_steps,                      # [bs, gen_len]
-            # KL regularization data
-            "ref_per_token_logps": ref_per_token_logps,        # [num_iterations, bs, gen_len] or None
-            "kl_mask_seeds": kl_mask_seeds,                    # list of length num_iterations
         }
 
     # ------------------------------------------------------------------
@@ -710,47 +661,6 @@ class SelfDistillTrainer(GRPOTrainer):
                 )
             # loss = total_loss
             loss = total_loss / T  # Average over steps to keep scale consistent
-
-        sd_loss = loss  # capture before KL is added
-
-        # --- KL regularization against reference model ---
-        mean_kl = None
-        if self.beta != 0.0 and inputs.get("ref_per_token_logps") is not None:
-            completion_ids = inputs["completion_ids"]
-            kl_mask_seeds = inputs["kl_mask_seeds"]              # list[num_iterations]
-
-            # Pick the seed and ref log-probs for the current inner iteration
-            iter_idx = self._step % self.num_iterations
-            ref_per_token_logps = inputs["ref_per_token_logps"][iter_idx]  # [bs, gen_len]
-            kl_mask_seed = kl_mask_seeds[iter_idx]
-            prompt_completion_ids = torch.cat([prompt_ids, completion_ids], dim=1)
-            logits_to_keep = completion_ids.size(1)
-            pc_expanded = prompt_completion_ids.unsqueeze(0)      # [1, bs, seq_len]
-            
-            per_token_logps = self._get_per_token_logps(
-                model, pc_expanded, logits_to_keep, [kl_mask_seed]
-            ).squeeze(0)  # [bs, gen_len]
-
-            per_token_kl = (
-                torch.exp(ref_per_token_logps - per_token_logps)
-                - (ref_per_token_logps - per_token_logps)
-                - 1
-            )
-
-            # mean_kl = (per_token_kl * completion_mask).sum() / completion_mask.sum()
-            full_mask = torch.ones_like(completion_mask, dtype=torch.bool)
-            mean_kl = (per_token_kl * full_mask).sum() / full_mask.sum()
-            loss = sd_loss + self.beta * mean_kl
-
-        # --- Logging ---
-        mode = "eval" if self.control.should_evaluate else "train"
-        self._metrics[mode].setdefault("sd_loss", []).append(
-            self.accelerator.gather_for_metrics(sd_loss.detach()).mean().item()
-        )
-        if mean_kl is not None:
-            self._metrics[mode].setdefault("kl", []).append(
-                self.accelerator.gather_for_metrics(mean_kl.detach()).mean().item()
-            )
 
         return loss
 
@@ -835,9 +745,25 @@ class SelfDistillTrainer(GRPOTrainer):
 
         # Weight by student probs (not teacher probs) — this is KL(student || teacher)
         student_probs_topk = student_log_probs_topk.exp()               # [bs, gen_len, top_k]
-        kl_per_position = (
-            student_probs_topk * (student_log_probs_topk - teacher_log_probs)
-        ).sum(dim=-1)  # [bs, gen_len]
+
+        # --- Per-position divergence on the top-K support ---
+        if self.sd_divergence == "jsd":
+            # Generalized Jensen-Shannon (Agarwal et al. 2024). Symmetric & bounded, more
+            # stable than mode-seeking reverse-KL. beta=0.5 => symmetric JSD.
+            #   M = beta*teacher + (1-beta)*student
+            #   JSD = beta*KL(teacher||M) + (1-beta)*KL(student||M)
+            b = self.sd_jsd_beta
+            m_probs = b * teacher_probs + (1.0 - b) * student_probs_topk
+            m_log_probs = torch.log(m_probs.clamp(min=1e-10))
+            kl_teacher_m = (teacher_probs * (teacher_log_probs - m_log_probs)).sum(dim=-1)
+            kl_student_m = (student_probs_topk * (student_log_probs_topk - m_log_probs)).sum(dim=-1)
+            div_per_position = b * kl_teacher_m + (1.0 - b) * kl_student_m  # [bs, gen_len]
+        else:
+            # Reverse-KL KL(student || teacher), weighted by student probs (original behaviour).
+            div_per_position = (
+                student_probs_topk * (student_log_probs_topk - teacher_log_probs)
+            ).sum(dim=-1)  # [bs, gen_len]
+
 
         # --- Raw correctness weighting, per-sample normalization ---
         # Only distill from correct rollouts. Normalize each sample by its own
@@ -845,7 +771,7 @@ class SelfDistillTrainer(GRPOTrainer):
         # rollouts don't get mechanically larger gradients than long-answer ones.
         correct_mask = correctness_rewards.bool().unsqueeze(1)                              # [bs, 1]
         per_sample_valid = (valid_mask & correct_mask).float().sum(dim=1)                   # [bs]
-        kl_per_sample = (kl_per_position * valid_mask.float()
+        kl_per_sample = (div_per_position * valid_mask.float()
                          * correctness_rewards.float().unsqueeze(1)).sum(dim=1)             # [bs]
         per_sample_loss = kl_per_sample / per_sample_valid.clamp(min=1.0)                   # [bs]
         num_correct = correctness_rewards.float().sum().clamp(min=1.0)
