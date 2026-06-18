@@ -23,10 +23,69 @@ def extract_hash_answer(text: str) -> str | None:
     return text.split("####")[1].strip()
 
 
+def _robust_numeric_answer(text: str):
+    """Numeric answer extraction matching the EVAL scorer
+    (eval/parse_and_get_acc.parse_gsm_answers): try \\boxed{} first, then <answer>...</answer>,
+    regex-extracting the number, returning a float or None. Robust to verbose answers like
+    '142 questions per day' or '$117'."""
+    for boxed in re.findall(r"\\boxed{(.*?)}", text):
+        boxed = boxed.strip()
+        if boxed and boxed != "..." and not re.match(r"^\.+$", boxed):
+            try:
+                return float(boxed)
+            except ValueError:
+                nums = re.findall(r"-?\d+\.?\d*", boxed)
+                if nums:
+                    try:
+                        return float(nums[0])
+                    except ValueError:
+                        pass
+    m = re.search(r"<answer>(.*?)</answer>", text, re.DOTALL)
+    if m and m.group(1).strip():
+        at = m.group(1).strip()
+        try:
+            return float(at)
+        except ValueError:
+            nums = re.findall(r"-?\d+\.?\d*", at)
+            if nums:
+                try:
+                    return float(nums[-1])
+                except ValueError:
+                    pass
+    return None
+
+
+def _gt_to_float(a):
+    try:
+        return float(a)
+    except (ValueError, TypeError):
+        nums = re.findall(r"-?\d+\.?\d*", str(a))
+        if nums:
+            try:
+                return float(nums[-1])
+            except ValueError:
+                return None
+    return None
+
+
 def correctness_reward_func(prompts, completions, answer, step=None, run_name=None, **kwargs) -> list[float]:
     responses = [completion[0]["content"] for completion in completions]
     q = prompts[0][-1]["content"]
-    extracted_responses = [extract_xml_answer(r) for r in responses]
+
+    # SD_ROBUST_CORRECTNESS=1 -> numeric extraction matching the eval scorer (handles verbose
+    # answers). Default (unset/"0") -> original strict exact-string-match, so prior runs reproduce.
+    robust = os.environ.get("SD_ROBUST_CORRECTNESS", "0") == "1"
+    if robust:
+        parsed = [_robust_numeric_answer(r) for r in responses]
+        rewards = [
+            2.0 if (p is not None and _gt_to_float(a) is not None and p == _gt_to_float(a)) else 0.0
+            for p, a in zip(parsed, answer)
+        ]
+        extracted_display = [str(p) for p in parsed]
+    else:
+        extracted_responses = [extract_xml_answer(r) for r in responses]
+        rewards = [2.0 if r == a else 0.0 for r, a in zip(extracted_responses, answer)]
+        extracted_display = extracted_responses
 
     RED = "\033[91m"
     GREEN = "\033[92m"
@@ -42,9 +101,9 @@ def correctness_reward_func(prompts, completions, answer, step=None, run_name=No
         "-" * 20,
         f"\n{BLUE}Response:{RESET}\n{responses[0]}\n",
         "-" * 20,
-        f"\n{YELLOW}Extracted:{RESET}\n{extracted_responses[0]}\n",
+        f"\n{YELLOW}Extracted{' (robust)' if robust else ''}:{RESET}\n{extracted_display[0]}\n",
     )
-    return [2.0 if r == a else 0.0 for r, a in zip(extracted_responses, answer)]
+    return rewards
 
 
 def int_reward_func(completions, **kwargs) -> list[float]:

@@ -14,6 +14,7 @@ Usage:
         --output_dir checkpoints/sdpo_traj_gsm8k
 """
 
+import os
 import torch
 import warnings
 from dataclasses import dataclass, field
@@ -102,10 +103,28 @@ class SDPOTrajConfig(DiffuGRPOConfig):
         default=0.9,
         metadata={"help": "fast_dllm rollout confidence threshold (ignored for other remaskings)."},
     )
+    sd_robust_correctness: bool = field(
+        default=False,
+        metadata={
+            "help": (
+                "Correctness scoring used for donor selection / dont_reprompt gating. False "
+                "(default): strict exact-string match (reproduces 186705). True: robust numeric "
+                "extraction matching the eval scorer (\\boxed -> <answer> -> regex number), so "
+                "verbose-but-correct answers score correctly. Required at L=256 (natural verbose "
+                "answers) — strict otherwise marks most correct rollouts failed and starves the "
+                "donor pool. Plumbed to reward_func via the SD_ROBUST_CORRECTNESS env var."
+            )
+        },
+    )
 
 
 def main(config: SDPOTrajConfig, model_config: ModelConfig):
     set_random_seed(config.seed)
+
+    # Surface robust-correctness to reward_func.correctness_reward_func via env (reward funcs
+    # don't receive the config object). Robust numeric scoring matches the eval; needed at L=256.
+    if config.sd_robust_correctness:
+        os.environ["SD_ROBUST_CORRECTNESS"] = "1"
 
     # --- Dataset & reward functions ---
     if config.dataset == "gsm8k":
