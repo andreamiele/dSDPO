@@ -18,6 +18,8 @@ THRESHOLDS = [0.6, 0.7, 0.8, 0.9, 0.95]
 COLS = [
     ("base LLaDA-8B-Instruct", "eval_results/fastdllm_math/baseline"),
     ("186911 ck1000 (L128 robust)", "eval_results/fastdllm_math/sd186911_ckpt1000"),
+    ("186911 ck2000 (L128 robust)", "eval_results/fastdllm_math/sd186911_ckpt2000"),
+    ("dParallel (confidence)", "eval_results/fastdllm_math/dparallel"),
 ]
 
 

@@ -1,0 +1,90 @@
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: gsm8k
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+num_generations: 4
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_gsm8k_fastdllm_2gpu
+output_dir: checkpoints/sd_gsm8k_fastdllm_2gpu
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 6
+
+# Diffusion-specific  --  exact copy of 186720 (L=256 robust) EXCEPT sd_teacher_reg: trust-region.
+# Tests whether anchoring the SD teacher to the frozen init model (whose length distribution is the
+# ADAPTIVE CV~0.157 one) prevents the L=256 effective-length variance collapse (186720: CV ~0.07,
+# ~227 tok for every problem). EOS is kept in the loss (sd_exclude_eos: false) -- excluding it
+# (187059) did NOT change the length, so we attack the cause (mode-collapse) via the teacher instead.
+max_completion_length: 256
+max_prompt_length: 200
+block_length: 32           # -> 256/32 = 8 blocks
+diffusion_steps: 256       # IGNORED under fast_dllm (data-dependent rollout step-count).
+generation_batch_size: 8
+remasking: fast_dllm
+sd_train_threshold: 0.9
+sd_per_rollout_t: false
+sd_robust_correctness: true
+sd_exclude_eos: false      # keep EOS in the loss (default); the teacher reg is the knob under test
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.04
+epsilon: 0.5
+num_iterations: 4
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
+sd_raw_rewards: true
+
+# Trust-region teacher (SDPO arXiv:2601.20802 §2.3, ported from lasgroup/SDPO). The cached teacher
+# is lerp(frozen_init, student, mix) = (1-mix)*ref + mix*student in logit space -> anchored to the
+# base model so it cannot drift with the student into the length mode-collapse. Adds ONE extra
+# forward per diffusion step during generation (with the LoRA adapter disabled), so rollouts are
+# ~2x slower at L=256. mix=0.05 follows the released lasgroup/SDPO actor.yaml default (teacher_
+# update_rate); the paper's Table 4 used 0.01 -- 0.05 was chosen here per the run request.
+sd_teacher_reg: trust-region
+sd_teacher_mix: 0.05
+sd_divergence: jsd
+sd_jsd_beta: 0.5

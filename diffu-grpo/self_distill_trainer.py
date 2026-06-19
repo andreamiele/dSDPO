@@ -107,6 +107,7 @@ class SelfDistillTrainer(GRPOTrainer):
         sd_train_threshold: float = 0.9,
         sd_per_rollout_t: bool = False,
         sd_exclude_eos: bool = False,
+        sd_include_padding: bool = False,
     ):
         super().__init__(
             model=model,
@@ -148,6 +149,14 @@ class SelfDistillTrainer(GRPOTrainer):
         # distribution and collapses effective-length variance (L=256 rigidification). Excluding
         # it lets the base model's adaptive EOS prior survive. No-op when a row has no EOS.
         self.sd_exclude_eos = sd_exclude_eos
+        # Include the post-EOS padding (pad/EOT) positions in the SD loss. False (default): the
+        # loss spans only content + first EOS (padding masked). True: distill the WHOLE canvas.
+        # Masking padding creates a length-ratcheting asymmetry -- a position is distilled toward
+        # CONTENT when the rollout is long but gets NO gradient (masked) when the rollout is short
+        # and that position is padding, so "write content here" is reinforced while "stop here" is
+        # not, pushing length up. Only bites when canvas > natural answer (L>=256; harmless at
+        # L=128 where the canvas is ~99% content). The completion_length METRIC stays up-to-EOS.
+        self.sd_include_padding = sd_include_padding
 
         if self.num_iterations > 1:
             warnings.warn(
@@ -914,11 +923,19 @@ class SelfDistillTrainer(GRPOTrainer):
         # Restrict to positions in the same block as t: avoids cross-block context mismatch
         same_block = (pos_block.unsqueeze(0) == t_block.unsqueeze(1))  # [bs, gen_len]
 
+        # Within-completion mask: normally up to first EOS (post-answer padding excluded). With
+        # sd_include_padding, distill the WHOLE canvas (content + EOS + pad/EOT) so the "stop here"
+        # gradient is injected at post-answer positions that masking otherwise drops -- counters
+        # the length-ratcheting asymmetry (only matters when canvas > answer, i.e. L>=256).
+        in_completion = (
+            torch.ones_like(commit_steps, dtype=torch.bool)
+            if self.sd_include_padding else completion_mask.bool()
+        )
         # Valid positions: masked at this step, teacher available, same block as t
         valid_mask = (
             (commit_steps > t.unsqueeze(1))  # [bs,1] broadcast: still masked at t[b]
             & (commit_steps >= 0)            # teacher exists (was committed at some step)
-            & completion_mask.bool()         # within actual completion length
+            & in_completion                  # within completion (or whole canvas if include_padding)
             & same_block                     # same block as sampled step t
         )  # [bs, gen_len]
 

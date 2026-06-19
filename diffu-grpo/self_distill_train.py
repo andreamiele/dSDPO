@@ -201,6 +201,21 @@ class SelfDistillConfig(DiffuGRPOConfig):
             )
         },
     )
+    sd_include_padding: bool = field(
+        default=False,
+        metadata={
+            "help": (
+                "Include post-EOS padding (pad/EOT) positions in the SD loss. False (default): the "
+                "loss spans only content + first EOS; padding is masked. True: distill the WHOLE "
+                "canvas. Masking padding makes a position get a CONTENT gradient when the rollout "
+                "is long but NO gradient when it's short (that position is padding) -- so 'write "
+                "content here' is reinforced and 'stop here' is not, ratcheting length up. Only "
+                "matters when canvas > natural answer (L>=256; harmless at L=128). The "
+                "completion_length metric stays up-to-EOS. Targets the L=256 length-ratcheting "
+                "directly (adds the missing stop gradient at post-answer positions)."
+            )
+        },
+    )
 
 
 def main(config: SelfDistillConfig, model_config: ModelConfig):
@@ -302,6 +317,7 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
         sd_train_threshold=config.sd_train_threshold,
         sd_per_rollout_t=config.sd_per_rollout_t,
         sd_exclude_eos=config.sd_exclude_eos,
+        sd_include_padding=config.sd_include_padding,
     )
     # trainer = SelfDistillPGTrainer(**common_kwargs)
 
