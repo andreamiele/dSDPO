@@ -14,11 +14,12 @@ import numpy as np
 
 from parse_and_get_acc import aggregate_results, count_effective_tokens
 
-THRESHOLDS = [0.6, 0.7, 0.8, 0.9, 0.95]
+THRESHOLDS = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99]
 COLS = [
     ("base LLaDA-8B-Instruct", "eval_results/fastdllm_math/baseline"),
     ("186911 ck1000 (L128 robust)", "eval_results/fastdllm_math/sd186911_ckpt1000"),
     ("186911 ck2000 (L128 robust)", "eval_results/fastdllm_math/sd186911_ckpt2000"),
+    ("185966 ck2000 (L128 no-TR)", "eval_results/fastdllm_math/sd185966_ckpt2000"),
     ("dParallel (confidence)", "eval_results/fastdllm_math/dparallel"),
 ]
 
