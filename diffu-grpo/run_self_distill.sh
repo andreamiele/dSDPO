@@ -2,7 +2,8 @@
 export LOGDIR=${LOGDIR:-checkpoints}
 mkdir -p $LOGDIR
 
-DATASET="gsm8k"
+DATASET=${DATASET:-gsm8k}   # overridable via env (e.g. the MATH sbatch exports DATASET=math);
+                            # the cmdline --dataset below overrides the yaml's `dataset:` field.
 # Config + run-name prefix are overridable via env (defaults reproduce prior behaviour).
 CONFIG=${CONFIG:-slurm_scripts/self_distill_test.yaml}
 RUN_PREFIX=${RUN_PREFIX:-sd_${DATASET}_test_2gpu}

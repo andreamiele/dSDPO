@@ -1,0 +1,86 @@
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: math              # <-- MATH training (full Hendrycks MATH train ~7.5K via data_utils change;
+                           # disjoint from the HuggingFaceH4/MATH-500 eval -> no contamination)
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+num_generations: 4
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_gsm8k_fastdllm_2gpu
+output_dir: checkpoints/sd_gsm8k_fastdllm_2gpu
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 6
+
+# Diffusion-specific  --  186720's L=256 recipe (fast_dllm thr0.9, JSD, no-TR, sd_raw_rewards) but
+# trained on MATH instead of GSM8K. Tests "match canvas to task -> no length collapse": MATH answers
+# average ~236 tok, so L=256 is the RIGHT canvas (vs GSM8K-L256 where 256 >> ~210 -> mode-collapse).
+# Rewards are dataset-driven in self_distill_train.py: math -> [correctness_reward_func_math (is_equiv),
+# boxed_and_answer_tags_format_reward]; correctness_reward_func_math returns {0,2} so sd_raw_rewards works.
+max_completion_length: 256
+max_prompt_length: 256     # MATH problems run longer than GSM8K -> a bit more room than the 200 for GSM8K
+block_length: 32           # -> 256/32 = 8 blocks
+diffusion_steps: 256       # IGNORED under fast_dllm (data-dependent rollout step-count)
+generation_batch_size: 8
+remasking: fast_dllm
+sd_train_threshold: 0.9
+sd_per_rollout_t: false
+sd_robust_correctness: false  # GSM8K-only flag (env var for the gsm8k correctness func); inert for math
+sd_exclude_eos: false
+sd_include_padding: false
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.04
+epsilon: 0.5
+num_iterations: 4
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
+sd_raw_rewards: true
+
+sd_teacher_reg: none
+sd_teacher_mix: 0.05
+sd_divergence: jsd
+sd_jsd_beta: 0.5

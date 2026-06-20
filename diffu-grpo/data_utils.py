@@ -1,4 +1,4 @@
-from datasets import load_dataset, Dataset
+from datasets import load_dataset, Dataset, concatenate_datasets
 import pandas as pd
 from reward_func import extract_hash_answer
 
@@ -117,7 +117,15 @@ def get_sudoku_questions() -> Dataset:
 
 
 def get_math_questions(split="train") -> Dataset:
-    data = load_dataset("ankner/math-500", split=split)  # type: ignore
+    # Full Hendrycks MATH set (~7.5K train problems across 7 subjects). DISJOINT from the
+    # HuggingFaceH4/MATH-500 eval set (a 500-problem subset of the MATH *test* split), so training
+    # here + evaluating on MATH-500 is contamination-free. The previous loader pulled
+    # ankner/math-500 -- the 500-problem eval benchmark itself -> tiny + train/test leakage.
+    _MATH_CONFIGS = ["algebra", "counting_and_probability", "geometry", "intermediate_algebra",
+                     "number_theory", "prealgebra", "precalculus"]
+    data = concatenate_datasets(
+        [load_dataset("EleutherAI/hendrycks_math", c, split=split) for c in _MATH_CONFIGS]  # type: ignore
+    )
     data = data.map(
         lambda x: {  # type: ignore
             "prompt": [
