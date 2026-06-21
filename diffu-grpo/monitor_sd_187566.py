@@ -113,7 +113,7 @@ def main():
     gnorm = [get(d, "grad_norm") for d in rows]
     epoch = rows[-1].get("epoch")
 
-    peak = max(reward)
+    peak = max(reward)            # single-batch max (noisy spike) -- shown for reference only
     peak_i = reward.index(peak)
     gens_since_peak = n - 1 - peak_i
     w = min(50, max(10, n // 5))
@@ -122,9 +122,19 @@ def main():
     early_l = mean(clen[:w])
     zero_recent = sum(1 for g in gnorm[-20:] if g == 0.0)
 
+    # Smoothed peak: max over the rolling window-mean of reward. The decay test compares the
+    # recent window-mean (rr) against THIS, not the single-batch max -- otherwise a lone spike
+    # (e.g. one gen at 2.09 in an otherwise-stable 1.2-1.4 band) makes 0.7*peak unreachable and
+    # the "reward decayed" flag fires every tick on perfectly healthy training. Mean-vs-mean.
+    roll = [mean(reward[i:i + w]) for i in range(0, max(1, n - w + 1))]
+    peak_sm = max(roll)
+    peak_sm_end = roll.index(peak_sm) + w - 1      # row index where that best window ends
+    gens_since_peak_sm = (n - 1) - peak_sm_end
+    decayed = rr < 0.7 * peak_sm and gens_since_peak_sm > 30
+
     print(f"epoch       : {epoch}")
-    print(f"peak reward : {peak:.2f} (corr {corr[peak_i]:.2f}) at gen {peak_i}"
-          f"  | gens since peak: {gens_since_peak}")
+    print(f"peak reward : spike {peak:.2f}@gen{peak_i} (corr {corr[peak_i]:.2f}) | "
+          f"smoothed {peak_sm:.2f} (window-mean, {gens_since_peak_sm} gens ago)")
     print(f"recent[-{w}] : reward {rr:.2f}  corr_math {rc:.2f}  fmt {rf:.2f}")
     print(f"comp_len    : early[:{w}] {early_l:.0f} -> recent {rl:.0f} "
           f"(cap {CAP:.0f}, drift {rl-early_l:+.0f})")
@@ -135,9 +145,7 @@ def main():
     collapse = (zero_recent >= 15) or (rc < 0.10 and peak > 0.8) or (rd > 0.95)
     # Length rigidification: mean pinned at the cap AND not buying correctness vs the peak.
     pinned = rl >= CAP - 3 and (rl - early_l) > 4 and rc <= corr[peak_i] + 1e-6
-    warn = (not collapse) and (
-        (rr < 0.7 * peak and gens_since_peak > 30) or pinned or rd > 0.6
-    )
+    warn = (not collapse) and (decayed or pinned or rd > 0.6)
     verdict = "COLLAPSED" if collapse else ("WARNING" if warn else "HEALTHY")
     print(f"verdict     : {verdict}")
 
@@ -150,8 +158,8 @@ def main():
         flags.append(f"high dead-rollout frac ({rd:.2f}) -> SD starving")
     if pinned:
         flags.append(f"comp_len pinned at cap ({rl:.0f}/{CAP:.0f}) w/o accuracy gain -> rigidification")
-    if rr < 0.7 * peak and gens_since_peak > 30:
-        flags.append(f"reward decayed (recent {rr:.2f} vs peak {peak:.2f})")
+    if decayed:
+        flags.append(f"reward decayed (recent {rr:.2f} vs smoothed peak {peak_sm:.2f})")
     if flags:
         print("flags       : " + "; ".join(flags))
 
