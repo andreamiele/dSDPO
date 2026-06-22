@@ -108,6 +108,7 @@ class SelfDistillTrainer(GRPOTrainer):
         sd_per_rollout_t: bool = False,
         sd_exclude_eos: bool = False,
         sd_include_padding: bool = False,
+        sd_mc_samples: int = 1,
     ):
         super().__init__(
             model=model,
@@ -157,12 +158,21 @@ class SelfDistillTrainer(GRPOTrainer):
         # not, pushing length up. Only bites when canvas > natural answer (L>=256; harmless at
         # L=128 where the canvas is ~99% content). The completion_length METRIC stays up-to-EOS.
         self.sd_include_padding = sd_include_padding
+        # Number of MC timestep draws t per gradient update, averaged in compute_loss. 1 (default):
+        # one draw per update -- byte-identical to before. K>1: K independent draws averaged into a
+        # lower-variance estimate of E_t[loss_t] at K SD-forward+backward passes/update. The point:
+        # with num_iterations=4 each trajectory is implicitly seen at 4 different t's, but spread
+        # across 4 OFF-policy inner updates on reused data; sd_mc_samples=4 + num_iterations=1
+        # recovers that per-trajectory t-coverage in a single ON-policy update (fresh data each step,
+        # teacher == current model), trading generation-amortization for on-policy-ness.
+        self.sd_mc_samples = max(1, int(sd_mc_samples))
 
         if self.num_iterations > 1:
             warnings.warn(
                 "SelfDistillTrainer: num_iterations > 1 is supported but each iteration "
                 "re-samples a new MC step t, so the trajectory data is reused across iterations. "
-                "Consider num_iterations=1 for cleaner semantics."
+                "Consider num_iterations=1 (optionally with sd_mc_samples>1 to keep the "
+                "per-trajectory t-coverage) for cleaner on-policy semantics."
             )
 
     # ------------------------------------------------------------------
@@ -769,44 +779,49 @@ class SelfDistillTrainer(GRPOTrainer):
         num_blocks = max(1, gen_len // block_length)
         steps_per_block = max(1, T // num_blocks)
 
-        # --- Sample one t per sample for MC reduction (lower variance, same cost) ---
+        # --- Sample t per sample for MC reduction (lower variance, same per-draw cost) ---
+        # sd_mc_samples (K) independent draws per update are averaged: an unbiased, K-times
+        # lower-variance estimate of E_t[loss_t], at K SD-forward+backward passes/update. K=1
+        # (default) is byte-identical to before. K>1 with num_iterations=1 is the on-policy
+        # alternative to reusing one generation across num_iterations off-policy inner steps.
         dead_frac = None
-        if self.sd_use_mc:
+        valid_step = None
+        if self.sd_use_mc and self.args.remasking == "fast_dllm" and block_of_step is not None:
             # fast_dllm decodes rollouts at different speeds but generation is lockstep-batched,
-            # so a confident rollout idles in the tail of each block's step-window. Under the
-            # default uniform t-draw those idle steps are "dead" (empty valid_mask) -> confident
-            # rollouts are systematically under-sampled. For fast_dllm we always compute the
-            # dead-fraction diagnostic, and -- if sd_per_rollout_t is on -- draw each t_b only
-            # from rollout b's live steps (loss math in _sd_loss_at_step is unchanged).
-            if self.args.remasking == "fast_dllm" and block_of_step is not None:
-                valid_step, dead_frac = self._valid_step_mask(
-                    commit_steps, completion_mask, block_of_step, T, block_length
-                )
-                if self.sd_per_rollout_t:
-                    w = valid_step.float()
-                    w[~valid_step.any(dim=1)] = 1.0   # dead rows -> uniform fallback (contrib 0)
-                    t_sampled = torch.multinomial(w, 1).squeeze(1)  # [bs], each in a live step
-                else:
-                    t_sampled = torch.randint(0, T, (bs,), device=device)  # [bs], unchanged
-            else:
-                t_sampled = torch.randint(0, T, (bs,), device=device)  # [bs]
+            # so a confident rollout idles in the tail of each block's step-window. Under a uniform
+            # t-draw those idle steps are "dead" (empty valid_mask) -> confident rollouts are
+            # under-sampled. Compute the dead-fraction diagnostic once (draw-independent), and the
+            # per-rollout valid-step weights used below when sd_per_rollout_t is on.
+            valid_step, dead_frac = self._valid_step_mask(
+                commit_steps, completion_mask, block_of_step, T, block_length
+            )
+
+        def _draw_t():
+            # Per-rollout valid-step draw (fast_dllm + sd_per_rollout_t) so confident rollouts that
+            # idle in the block tail aren't under-sampled; else uniform t ~ U[0,T). Loss math in
+            # _sd_loss_at_step is unchanged either way.
+            if valid_step is not None and self.sd_per_rollout_t:
+                w = valid_step.float()
+                w[~valid_step.any(dim=1)] = 1.0   # dead rows -> uniform fallback (contrib 0)
+                return torch.multinomial(w, 1).squeeze(1)  # [bs], each in a live step
+            return torch.randint(0, T, (bs,), device=device)  # [bs]
+
+        if self.sd_use_mc:
+            step_losses = []
+            for _ in range(self.sd_mc_samples):
+                t_sampled = _draw_t()
+                step_losses.append(self._sd_loss_at_step(
+                    model, trajectory_states, commit_softmax_values, commit_softmax_indices,
+                    commit_steps, completion_mask, sd_weights, prompt_len, t_sampled,
+                    steps_per_block, block_length, self.sd_raw_rewards, block_of_step,
+                ))
+            # Mean over the K draws -> E_t[loss_t]. No T scaling: optimizing the mean per-step KL
+            # (identical gradient direction to the sum; numerically stable, lr-tunable without
+            # T-dependent blowup, T can be 128+). The K forward graphs are held until backward
+            # -> ~K x SD-forward activation memory.
+            loss = torch.stack(step_losses).mean()
         else:
             # Full sum over all t (expensive, for ablation only)
-            t_sampled = None
-
-        if t_sampled is not None:
-            loss = self._sd_loss_at_step(
-                model, trajectory_states, commit_softmax_values, commit_softmax_indices,
-                commit_steps, completion_mask, sd_weights, prompt_len, t_sampled,
-                steps_per_block, block_length, self.sd_raw_rewards, block_of_step,
-            )
-            # MC correction: multiply by T to keep expectation unbiased
-            # loss = loss * T
-
-            # No T scaling: optimizing the mean per-step KL (E_t[loss_t]) rather than
-            # the sum. Both have identical gradient direction; the mean is numerically
-            # stable and lr-tunable without T-dependent blowup (T can be 128+).
-        else:
             # Sum over all steps (no MC) — O(T) forwards with gradients
             total_loss = torch.tensor(0.0, device=device, requires_grad=True)
             for t_val in range(T):

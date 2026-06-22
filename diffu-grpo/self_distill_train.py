@@ -86,6 +86,20 @@ class SelfDistillConfig(DiffuGRPOConfig):
             )
         },
     )
+    sd_mc_samples: int = field(
+        default=1,
+        metadata={
+            "help": (
+                "Number of MC timestep draws t per gradient update (only used when sd_use_mc=True), "
+                "averaged into the SD loss. 1 (default): one draw/update — byte-identical to before. "
+                "K>1: K independent draws averaged -> K-times lower-variance estimate of E_t[loss_t] "
+                "at K SD-forward+backward passes/update (~K x SD-forward activation memory). "
+                "Pairs with num_iterations=1 for an ON-policy update that keeps the per-trajectory "
+                "t-coverage that num_iterations>1 gets by reusing one generation across off-policy "
+                "inner steps. On-policy control: num_iterations=1 + sd_mc_samples=4."
+            )
+        },
+    )
     sd_raw_rewards: bool = field(
         default=True,
         metadata={
@@ -318,6 +332,7 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
         sd_per_rollout_t=config.sd_per_rollout_t,
         sd_exclude_eos=config.sd_exclude_eos,
         sd_include_padding=config.sd_include_padding,
+        sd_mc_samples=config.sd_mc_samples,
     )
     # trainer = SelfDistillPGTrainer(**common_kwargs)
 
