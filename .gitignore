@@ -38,6 +38,7 @@ checkpoints/
 
 # generated eval outputs (regenerable; large generation JSONs)
 eval_results/
+diffu-grpo/logs/
 
 # slurm logs
 *.out

@@ -1,13 +1,17 @@
 #!/bin/bash
 #SBATCH --job-name=sdpo_traj_L256
-#SBATCH --partition=delta
-#SBATCH --account=deltausers
+#SBATCH --partition=a100
+#SBATCH --time=01:00:00
+#SBATCH --qos=a100-1day
 #SBATCH --gres=gpu:2
+#SBATCH --ntasks=1
 #SBATCH --mem=80G
 #SBATCH --cpus-per-task=16
-#SBATCH --time=7-00:00:00
 #SBATCH --output=%x_%j.out
 #SBATCH --error=%x_%j.err
+#SBATCH --mail-type=END,FAIL
+#SBATCH --mail-user=shijian.xu@unibas.ch
+
 
 # dLLM-trajectory SDPO, L=256 variant of run 186705 (only completion length + the L=256-necessary
 # knobs differ; see sdpo_traj_fastdllm_L256.yaml header). Tests whether 186705's short effective
@@ -21,7 +25,7 @@ source $(conda info --base)/etc/profile.d/conda.sh
 conda activate d1
 
 # --- Route large artifacts to node-local NVMe on ivi-cn033 ---
-ARTIFACT_DIR=/nvmestore/mjazbec/dSDPO
+ARTIFACT_DIR=/scicore/home/rothvo/xu0005/dSDPO
 mkdir -p "$ARTIFACT_DIR"/hf_cache "$ARTIFACT_DIR"/checkpoints "$ARTIFACT_DIR"/wandb
 
 export HF_HOME="$ARTIFACT_DIR/hf_cache"
