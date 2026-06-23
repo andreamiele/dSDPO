@@ -52,8 +52,8 @@ gradient_checkpointing_kwargs:
 
 resume_from_checkpoint: false
 
-run_name: sdpo_traj_gsm8k_fastdllm_L256_2gpu
-output_dir: checkpoints/sdpo_traj_gsm8k_fastdllm_L256_2gpu
+run_name: sdpo_traj_gsm8k_fastdllm_L256_2gpu_debug
+output_dir: checkpoints/sdpo_traj_gsm8k_fastdllm_L256_2gpu_debug
 
 save_steps: 500
 save_strategy: steps

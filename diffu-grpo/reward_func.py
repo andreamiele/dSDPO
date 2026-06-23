@@ -126,6 +126,21 @@ def soft_format_reward_func(completions, **kwargs) -> list[float]:
     return [0.5 if match else 0.0 for match in matches]
 
 
+# def count_xml(text) -> float:
+#     count = 0.0
+#     if text.count("<reasoning>\n") == 1:
+#         count += 0.125
+#     if text.count("\n</reasoning>\n") == 1:
+#         count += 0.125
+#     if text.count("\n<answer>\n") == 1:
+#         count += 0.125
+#         count -= len(text.split("\n</answer>\n")[-1]) * 0.001
+#     if text.count("\n</answer>") == 1:
+#         count += 0.125
+#         count -= (len(text.split("\n</answer>")[-1]) - 1) * 0.001
+#     return count
+
+
 def count_xml(text) -> float:
     count = 0.0
     if text.count("<reasoning>\n") == 1:
@@ -134,7 +149,11 @@ def count_xml(text) -> float:
         count += 0.125
     if text.count("\n<answer>\n") == 1:
         count += 0.125
-        count -= len(text.split("\n</answer>\n")[-1]) * 0.001
+        # Most completions end right at the closing tag with no trailing newline, so
+        # splitting on "\n</answer>\n" (requiring one) fails to match and str.split()
+        # silently returns the whole text as "trailing" -- over-penalizing by the full
+        # response length instead of by the (usually empty) text after the tag.
+        count -= len(text.split("</answer>")[-1]) * 0.001
     if text.count("\n</answer>") == 1:
         count += 0.125
         count -= (len(text.split("\n</answer>")[-1]) - 1) * 0.001

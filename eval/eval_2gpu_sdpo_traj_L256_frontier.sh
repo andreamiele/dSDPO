@@ -11,7 +11,8 @@
 set -e
 
 CKPT_BASE=/users/staff/dmi-dmi/xu0005/dSDPO/diffu-grpo/checkpoints/sdpo_traj_gsm8k_fastdllm_L256_2gpu_20260619_173537
-THRESHOLDS=(0.6 0.7 0.8 0.9 0.95 0.99)
+# THRESHOLDS=(0.6 0.7 0.8 0.9 0.95 0.99)  # already running/done -- don't requeue
+THRESHOLDS=(0.1 0.3 0.5)  # cheap-end extension, to match eval_fastdllm_baseline_lowthr.sbatch
 CKPTS=(2000 3736)
 PORT=29412
 
