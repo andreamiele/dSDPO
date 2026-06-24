@@ -1,0 +1,97 @@
+#----------------------------------------------------------------------------------------------------
+# dLLM-trajectory SDPO -- Sudoku variant of sdpo_traj_fastdllm_L256.yaml (the gsm8k L=256 run).
+# Changes vs that file: dataset gsm8k -> sudoku (data_utils.get_sudoku_questions, 4x4 puzzles from
+# dataset/4x4_sudoku_unique_puzzles.csv), run_name/output_dir, and max_prompt_length 200 -> 256
+# (measured: SUDOKU_SYSTEM_PROMPT + puzzle + chat template ~= 216 tokens, would be left-truncated
+# into the rules text at 200). Reward function switches automatically in sdpo_traj_train.py
+# (sudoku_reward_func: continuous partial credit = correct_cells / empty_cells, NOT binary like
+# gsm8k/math).
+#
+# NOTE: sudoku_reward_func gives partial credit, so the SDPO donor gate (is_correct =
+# correctness_reward > 0) counts ANY nonzero partial credit as "correct" -- meaning fewer rollouts
+# end up in the distillation ("failed") pool than for gsm8k/math. The donor itself is still the
+# best-scoring rollout in the group (composite-reward argmax), so donor quality is fine; just be
+# aware the failed-rollout population (the one that gets taught) may be smaller than expected.
+# Since the donor isn't guaranteed fully correct, sdpo_traj_train.py automatically swaps in
+# PARTIAL_CREDIT_FEEDBACK_TEMPLATE ("best attempt... may not be fully correct") instead of
+# DEFAULT_FEEDBACK_TEMPLATE's "A correct solution is..." -- no sdpo_feedback_template override
+# needed here unless you want custom wording.
+#
+# sd_robust_correctness (SD_ROBUST_CORRECTNESS env var) is irrelevant here too -- it only affects
+# correctness_reward_func (gsm8k path), not sudoku_reward_func. Omitted.
+#
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SDPOTrajConfig / DiffuGRPOConfig
+dataset: sudoku
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+num_generations: 4
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sdpo_traj_sudoku_fastdllm_L256_2gpu
+output_dir: checkpoints/sdpo_traj_sudoku_fastdllm_L256_2gpu
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 6
+
+# Diffusion-specific -- L=256
+max_completion_length: 256
+max_prompt_length: 256     # bumped from the gsm8k/math 200 -- sudoku prompt measures ~216 tokens
+block_length: 32           # -> 256/32 = 8 blocks (vs 4 at L=128)
+diffusion_steps: 256       # IGNORED under fast_dllm (rollout step-count is data-dependent; the SD
+                           # loss derives steps_per_block from the actual trajectory T). Set for consistency.
+generation_batch_size: 8
+remasking: fast_dllm
+sd_train_threshold: 0.9
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.04                 # inert (compute_loss is pure trajectory-SDPO; no ref-KL/PPO term)
+epsilon: 0.5
+num_iterations: 4
+
+# --- dLLM-trajectory SDPO specific ---
+sd_use_mc: true
+sd_divergence: jsd
+sd_jsd_beta: 0.5
+sdpo_lambda: 1.0
+sdpo_max_feedback_tokens: 256            # donor solution can be up to a full L=256 completion
+sdpo_dont_reprompt_on_self_success: true
+sdpo_position_set: masked

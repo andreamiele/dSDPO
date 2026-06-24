@@ -23,7 +23,11 @@ from transformers import AutoTokenizer, AutoModel, BitsAndBytesConfig
 from trl import TrlParser, ModelConfig
 from peft import LoraConfig
 
-from sdpo_traj_trainer import SDPOTrajectoryTrainer, DEFAULT_FEEDBACK_TEMPLATE
+from sdpo_traj_trainer import (
+    SDPOTrajectoryTrainer,
+    DEFAULT_FEEDBACK_TEMPLATE,
+    PARTIAL_CREDIT_FEEDBACK_TEMPLATE,
+)
 
 from diffu_grpo_config import DiffuGRPOConfig
 from reward_func import (
@@ -139,9 +143,17 @@ def main(config: SDPOTrajConfig, model_config: ModelConfig):
     elif config.dataset == "countdown":
         dataset = get_countdown_questions("train")
         reward_functions = [countdown_reward_func]
+        # countdown_reward_func gives partial credit (format_score=0.1 for a valid-but-wrong-result
+        # equation), so a donor passing is_correct = reward > 0 isn't guaranteed fully correct.
+        if config.sdpo_feedback_template == DEFAULT_FEEDBACK_TEMPLATE:
+            config.sdpo_feedback_template = PARTIAL_CREDIT_FEEDBACK_TEMPLATE
     elif config.dataset == "sudoku":
         dataset = get_sudoku_questions()
         reward_functions = [sudoku_reward_func]
+        # sudoku_reward_func gives continuous partial credit (correct_cells / empty_cells), so a
+        # donor passing is_correct = reward > 0 isn't guaranteed fully correct.
+        if config.sdpo_feedback_template == DEFAULT_FEEDBACK_TEMPLATE:
+            config.sdpo_feedback_template = PARTIAL_CREDIT_FEEDBACK_TEMPLATE
     elif config.dataset == "math":
         dataset = get_math_questions("train")
         reward_functions = [correctness_reward_func_math, boxed_and_answer_tags_format_reward]

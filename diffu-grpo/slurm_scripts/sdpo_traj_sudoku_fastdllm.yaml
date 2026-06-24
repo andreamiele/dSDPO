@@ -1,0 +1,103 @@
+#----------------------------------------------------------------------------------------------------
+# dLLM-trajectory SDPO (feedback-conditioned teacher) -- Sudoku variant of sdpo_traj_fastdllm.yaml
+# (the gsm8k L=128 run). Changes vs that file: dataset gsm8k -> sudoku (data_utils.get_sudoku_questions,
+# 4x4 puzzles from dataset/4x4_sudoku_unique_puzzles.csv), run_name/output_dir, and max_prompt_length
+# 200 -> 256 (measured: SUDOKU_SYSTEM_PROMPT + puzzle + chat template ~= 216 tokens, which would be
+# left-truncated into the rules text at 200). Reward function switches automatically in
+# sdpo_traj_train.py (sudoku_reward_func: continuous partial credit = correct_cells / empty_cells,
+# NOT binary like gsm8k/math).
+#
+# NOTE: sudoku_reward_func gives partial credit, so the SDPO donor gate (is_correct =
+# correctness_reward > 0) counts ANY nonzero partial credit as "correct" -- meaning fewer rollouts
+# end up in the distillation ("failed") pool than for gsm8k/math. The donor itself is still the
+# best-scoring rollout in the group (composite-reward argmax), so donor quality is fine; just be
+# aware the failed-rollout population (the one that gets taught) may be smaller than expected.
+# Since the donor isn't guaranteed fully correct, sdpo_traj_train.py automatically swaps in
+# PARTIAL_CREDIT_FEEDBACK_TEMPLATE ("best attempt... may not be fully correct") instead of
+# DEFAULT_FEEDBACK_TEMPLATE's "A correct solution is..." -- no sdpo_feedback_template override
+# needed here unless you want custom wording.
+#
+# sd_robust_correctness (SD_ROBUST_CORRECTNESS env var) is irrelevant here too -- it only affects
+# correctness_reward_func (gsm8k path), not sudoku_reward_func. Omitted.
+#
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SDPOTrajConfig / DiffuGRPOConfig
+dataset: sudoku
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+# num_generations == per_device_train_batch_size (=4): each device batch is ONE prompt x 4
+# generations => exactly one GRPO group per device batch, so the SDPO donor (a correct sibling)
+# is always found locally and the per-group teacher prompt has uniform length (no padding).
+num_generations: 4
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sdpo_traj_sudoku_fastdllm_2gpu
+output_dir: checkpoints/sdpo_traj_sudoku_fastdllm_2gpu
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 6
+
+# Diffusion-specific
+max_completion_length: 128
+max_prompt_length: 256     # bumped from the gsm8k/math 200 -- sudoku prompt measures ~216 tokens
+block_length: 32
+diffusion_steps: 128       # IGNORED for the rollout step-count under fast_dllm (data-dependent);
+                           # used by the SD loss only as a fallback denominator.
+generation_batch_size: 8
+remasking: fast_dllm       # confidence-threshold rollout decoding during training
+sd_train_threshold: 0.9    # fixed commit threshold (greedy rollouts => sampled==max conf)
+random_masking: true
+p_mask_prompt: 0.15
+# beta/epsilon are GRPO PPO terms; INERT here (compute_loss is the pure trajectory-SDPO KL and
+# never uses the reference-KL or PPO-clip). Kept at the gsm8k run's values for parity.
+beta: 0.04
+epsilon: 0.5
+num_iterations: 4
+
+# --- dLLM-trajectory SDPO specific ---
+sd_use_mc: true                          # MC: one diffusion step t per rollout (NFE-matched)
+sd_divergence: jsd                       # symmetric/bounded
+sd_jsd_beta: 0.5
+sdpo_lambda: 1.0
+sdpo_max_feedback_tokens: 128            # bound donor solution length (<= completion length)
+sdpo_dont_reprompt_on_self_success: true # only FAILED rollouts are distilled (SDPO behaviour)
+sdpo_position_set: masked                # M_t: distill every position still masked at y^t (dense)
+# sdpo_feedback_template: uses DEFAULT_FEEDBACK_TEMPLATE (SDPO Table 2, no-rich-feedback reduction)

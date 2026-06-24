@@ -59,6 +59,16 @@ DEFAULT_FEEDBACK_TEMPLATE = (
     "Now solve the original question yourself."
 )
 
+# Honest-wording variant for reward functions that give partial credit (sudoku, countdown). The
+# donor there is only the BEST rollout in its group (is_correct = reward > 0), not guaranteed to
+# be fully correct -- DEFAULT_FEEDBACK_TEMPLATE's "A correct solution" framing would overclaim and
+# could teach the student to imitate a wrong donor labeled as ground truth.
+PARTIAL_CREDIT_FEEDBACK_TEMPLATE = (
+    "\n\nHere is the best attempt at the problem above from another try (it may not be fully "
+    "correct):\n{solution}\n\n"
+    "Now solve the original question yourself."
+)
+
 
 class SDPOTrajectoryTrainer(GRPOTrainer):
     """
