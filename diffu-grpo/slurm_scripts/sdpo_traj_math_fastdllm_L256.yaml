@@ -3,8 +3,10 @@
 # ONLY change vs that file: dataset gsm8k -> math (data_utils.get_math_questions, i.e.
 # ankner/math-500), plus run_name/output_dir. Reward functions switch automatically in
 # sdpo_traj_train.py (correctness_reward_func_math + boxed_and_answer_tags_format_reward).
-# sd_robust_correctness stays true, same reasoning as the gsm8k L=256 run: verbose-but-correct
-# \boxed{} answers must not be scored 0 by strict exact-match, or the donor pool starves.
+# NOTE: sd_robust_correctness (SD_ROBUST_CORRECTNESS env var) only affects correctness_reward_func
+# (gsm8k path); correctness_reward_func_math always extracts the last \boxed{} and compares via
+# is_equiv() (LaTeX-normalizing), regardless of that flag. So it's omitted here -- it would be a
+# no-op for this dataset.
 #
 # ModelConfig
 use_peft: true
@@ -81,4 +83,3 @@ sdpo_lambda: 1.0
 sdpo_max_feedback_tokens: 256            # donor solution can be up to a full L=256 completion
 sdpo_dont_reprompt_on_self_success: true
 sdpo_position_set: masked
-sd_robust_correctness: true              # REQUIRED at L=256 (verbose answers); see header

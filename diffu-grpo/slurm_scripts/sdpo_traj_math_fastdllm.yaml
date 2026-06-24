@@ -8,6 +8,11 @@
 # max_completion_length=128 are kept identical to the gsm8k run for a controlled comparison;
 # raise them if you see truncated prompts/solutions in the printed reward-func debug output.
 #
+# NOTE: sd_robust_correctness (SD_ROBUST_CORRECTNESS env var) only affects correctness_reward_func
+# (gsm8k path); correctness_reward_func_math always extracts the last \boxed{} and compares via
+# is_equiv() (LaTeX-normalizing), regardless of that flag. So it's omitted here -- it would be a
+# no-op for this dataset.
+#
 # ModelConfig
 use_peft: true
 torch_dtype: bfloat16
@@ -88,6 +93,4 @@ sdpo_lambda: 1.0
 sdpo_max_feedback_tokens: 128            # bound donor solution length (<= completion length)
 sdpo_dont_reprompt_on_self_success: true # only FAILED rollouts are distilled (SDPO behaviour)
 sdpo_position_set: masked                # M_t: distill every position still masked at y^t (dense)
-sd_robust_correctness: true              # MATH answers are often verbose around \boxed{}; robust
-                                          # numeric/string extraction avoids starving the donor pool.
 # sdpo_feedback_template: uses DEFAULT_FEEDBACK_TEMPLATE (SDPO Table 2, no-rich-feedback reduction)
