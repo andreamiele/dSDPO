@@ -1,0 +1,84 @@
+#----------------------------------------------------------------------------------------------------
+# dLLM-trajectory SDPO -- Math500 variant of sdpo_traj_fastdllm_L256.yaml (the gsm8k L=256 run).
+# ONLY change vs that file: dataset gsm8k -> math (data_utils.get_math_questions, i.e.
+# ankner/math-500), plus run_name/output_dir. Reward functions switch automatically in
+# sdpo_traj_train.py (correctness_reward_func_math + boxed_and_answer_tags_format_reward).
+# sd_robust_correctness stays true, same reasoning as the gsm8k L=256 run: verbose-but-correct
+# \boxed{} answers must not be scored 0 by strict exact-match, or the donor pool starves.
+#
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SDPOTrajConfig / DiffuGRPOConfig
+dataset: math
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+num_generations: 4
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sdpo_traj_math_fastdllm_L256_2gpu
+output_dir: checkpoints/sdpo_traj_math_fastdllm_L256_2gpu
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 6
+
+# Diffusion-specific -- L=256
+max_completion_length: 256
+max_prompt_length: 200
+block_length: 32           # -> 256/32 = 8 blocks (vs 4 at L=128)
+diffusion_steps: 256       # IGNORED under fast_dllm (rollout step-count is data-dependent; the SD
+                           # loss derives steps_per_block from the actual trajectory T). Set for consistency.
+generation_batch_size: 8
+remasking: fast_dllm
+sd_train_threshold: 0.9
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.04                 # inert (compute_loss is pure trajectory-SDPO; no ref-KL/PPO term)
+epsilon: 0.5
+num_iterations: 4
+
+# --- dLLM-trajectory SDPO specific ---
+sd_use_mc: true
+sd_divergence: jsd
+sd_jsd_beta: 0.5
+sdpo_lambda: 1.0
+sdpo_max_feedback_tokens: 256            # donor solution can be up to a full L=256 completion
+sdpo_dont_reprompt_on_self_success: true
+sdpo_position_set: masked
+sd_robust_correctness: true              # REQUIRED at L=256 (verbose answers); see header
