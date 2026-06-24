@@ -10,8 +10,11 @@ RUN_NAME=${RUN_PREFIX}_${SLURM_JOB_ID:-$(date +%Y%m%d_%H%M%S)}
 MODEL_PATH=GSAI-ML/LLaDA-8B-Instruct
 NUM_ITER=4  # policy-gradient inner update iterations (matches 186544)
 
-# Unique master port per SLURM job so concurrent jobs on ivi-cn033 don't collide.
-MASTER_PORT=$(( 10000 + (${SLURM_JOB_ID:-0} % 20000) ))
+# Unique master port per SLURM job so concurrent jobs on ivi-cn033 don't collide. Outside Slurm,
+# SLURM_JOB_ID is unset and this used to always fall back to plain 10000 -- colliding with any
+# other local run or leftover process on that port. Use $RANDOM as the non-Slurm fallback instead,
+# and let MASTER_PORT be set explicitly from the environment to override either case.
+MASTER_PORT=${MASTER_PORT:-$(( 10000 + (${SLURM_JOB_ID:-$RANDOM} % 20000) ))}
 
 accelerate launch \
     --config_file accelerate_2gpu.yaml \
