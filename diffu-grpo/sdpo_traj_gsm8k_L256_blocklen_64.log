@@ -1,0 +1,1602 @@
+[2026-06-25 20:29:38,062] [INFO] [real_accelerator.py:222:get_accelerator] Setting ds_accelerator to cuda (auto detect)
+W0625 20:29:38.784000 1680894 site-packages/torch/distributed/run.py:792] 
+W0625 20:29:38.784000 1680894 site-packages/torch/distributed/run.py:792] *****************************************
+W0625 20:29:38.784000 1680894 site-packages/torch/distributed/run.py:792] Setting OMP_NUM_THREADS environment variable for each process to be 1 in default, to avoid your system being overloaded, please further tune the variable for optimal performance in your application as needed. 
+W0625 20:29:38.784000 1680894 site-packages/torch/distributed/run.py:792] *****************************************
+[2026-06-25 20:29:41,655] [INFO] [real_accelerator.py:222:get_accelerator] Setting ds_accelerator to cuda (auto detect)
+[2026-06-25 20:29:41,663] [INFO] [real_accelerator.py:222:get_accelerator] Setting ds_accelerator to cuda (auto detect)
+[2026-06-25 20:29:42,347] [INFO] [comm.py:658:init_distributed] cdb=None
+[2026-06-25 20:29:42,360] [INFO] [comm.py:658:init_distributed] cdb=None
+[2026-06-25 20:29:42,360] [INFO] [comm.py:689:init_distributed] Initializing TorchBackend in DeepSpeed with backend nccl
+Loading checkpoint shards:   0%|          | 0/6 [00:00<?, ?it/s]Loading checkpoint shards:   0%|          | 0/6 [00:00<?, ?it/s]Loading checkpoint shards:  17%|█▋        | 1/6 [00:00<00:01,  4.94it/s]Loading checkpoint shards:  17%|█▋        | 1/6 [00:00<00:01,  4.55it/s]Loading checkpoint shards:  33%|███▎      | 2/6 [00:00<00:00,  5.23it/s]Loading checkpoint shards:  33%|███▎      | 2/6 [00:00<00:00,  4.93it/s]Loading checkpoint shards:  50%|█████     | 3/6 [00:00<00:00,  5.29it/s]Loading checkpoint shards:  50%|█████     | 3/6 [00:00<00:00,  5.09it/s]Loading checkpoint shards:  67%|██████▋   | 4/6 [00:00<00:00,  5.36it/s]Loading checkpoint shards:  67%|██████▋   | 4/6 [00:00<00:00,  5.21it/s]Loading checkpoint shards:  83%|████████▎ | 5/6 [00:00<00:00,  5.41it/s]Loading checkpoint shards:  83%|████████▎ | 5/6 [00:00<00:00,  5.24it/s]Loading checkpoint shards: 100%|██████████| 6/6 [00:01<00:00,  5.42it/s]Loading checkpoint shards: 100%|██████████| 6/6 [00:01<00:00,  5.35it/s]
+Loading checkpoint shards: 100%|██████████| 6/6 [00:01<00:00,  5.27it/s]Loading checkpoint shards: 100%|██████████| 6/6 [00:01<00:00,  5.17it/s]
+No label_names provided for model class `PeftModelForCausalLM`. Since `PeftModel` hides base models input arguments, if label_names is not given, label_names can't be set automatically within `Trainer`. Note that empty label_names list will be used instead.
+No label_names provided for model class `PeftModelForCausalLM`. Since `PeftModel` hides base models input arguments, if label_names is not given, label_names can't be set automatically within `Trainer`. Note that empty label_names list will be used instead.
+wandb: [wandb.login()] Loaded credentials for https://api.wandb.ai from /users/staff/dmi-dmi/xu0005/.netrc.
+wandb: Currently logged in as: sxu to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
+wandb: Tracking run with wandb version 0.27.0
+wandb: Run data is saved locally in /users/staff/dmi-dmi/xu0005/d1/diffu-grpo/wandb/run-20260625_202949-ktjjz3ne
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run sdpo_traj_gsm8k_fastdllm_L256_blocklen_64_20260625_202935
+wandb: ⭐️ View project at https://wandb.ai/sxu/huggingface
+wandb: 🚀 View run at https://wandb.ai/sxu/huggingface/runs/ktjjz3ne
+wandb: Detected [huggingface_hub.inference] in use.
+wandb: Use W&B Weave for improved LLM call tracing. Install Weave with `pip install weave` then add `import weave` to the top of your script.
+wandb: For more information, check out the docs at: https://weave-docs.wandb.ai
+  0%|          | 0/3736 [00:00<?, ?it/s]-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+John has a donkey and an elephant.  The elephant weighs 3 tons (a ton is 2000 pounds).  The donkey weighs 90% less.  What is their combined weight in pounds?
+ -------------------- 
+[92mGround Truth:[0m
+6600
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine the combined weight of the donkey and the elephant, we need to follow these steps:
+
+1. Convert the elephant's weight from tons to pounds.
+2. Calculate the donkey's weight, which is 90% less than the elephant's weight.
+3. Add the donkey's weight to the elephant's weight to get the combined weight.
+
+1. The elephant weighs 3 tons. Since 1 ton is 2000 pounds, the elephant weighs \(3 \times 2000 = 6000\) pounds.
+2. The donkey weighs 90% less than the elephant. This means the donkey weighs 10% of the elephant's weight. Therefore, the donkey's weight is \(0.10 \times 6000 = 600\) pounds.
+3. The combined weight of the donkey and the elephant is \(6000 \text{ pounds} + 600 \text{ pounds} = 6600\) pounds.
+</reasoning>
+
+<answer>
+The combined weight of the donkey and the elephant is 6600 pounds.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+6600.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Bob was creating a math test for an online platform.  He created 13 questions in the first hour.  Bob then doubled his rate for the second hour, and doubled his second hour rate for the third hour.  How many questions did Bob create in the three hours?
+ -------------------- 
+[92mGround Truth:[0m
+91
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine the total number of questions Bob created in three hours, we need to calculate the number of questions he created each hour and then sum them up.
+
+1. In the first hour, Bob created 13 questions.
+2. In the second hour, he doubled his rate from the first hour, so he created \(13 \times 2 = 26\) questions.
+3. In the third hour, he doubled his rate from the second hour, so he created \(26 \times 2 = 52\) questions.
+
+Now, we add the number of questions from each hour:
+\[13 + 26 + 52 = 91\]
+</reasoning>
+<answer>
+91
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+91.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Seth and Max were selling candy bars for a school fundraiser. Seth sold 6 more candy bars than 3 times the number of candy bars that Max sold. If Max sold 24 candy bars, how many did Seth sell?
+ -------------------- 
+[92mGround Truth:[0m
+78
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine how many candy bars Seth sold, we start by identifying the information given: Max sold 24 candy bars, and Seth sold 6 more candy bars than 3 times the number of candy bars that Max sold.
+
+First, we calculate 3 times the number of candy bars Max sold:
+\[ 3 \times 24 = 72 \]
+
+Next, we add 6 to this result to find out how many candy bars Seth sold:
+\[ 72 + 6 = 78 \]
+
+Therefore, Seth sold 78 candy bars.
+</reasoning>
+<answer>
+Seth sold 78 candy bars.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+78.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+The Eat "N Go Mobile Sausage Sandwich Shop specializes in the sale of spicy sausage sandwiches served on a toasted bun.  Each sausage sandwich comes with four strips of jalapeno pepper, one sausage patty, and a tablespoon of Stephen's famous special sauce.  If a single jalapeno pepper makes 8 slices, and the Sandwich Shop serves a sandwich every 5 minutes, how many jalapeno peppers are required by the Sandwich Shop to serve all customers during an 8-hour day?
+ -------------------- 
+[92mGround Truth:[0m
+48
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine the number of jalapeno peppers required to serve all customers during an 8-hour day, we need to follow these steps:
+
+1. Calculate the total number of sandwiches served in an 8-hour day.
+2. Determine the number of jalapeno pepper slices needed for these sandwiches.
+3. Calculate the number of jalapeno peppers required based on the number of slices.
+
+First, let's find the total number of sandwiches served in an 8-hour day:
+- The shop serves one sandwich every 5 minutes.
+- There are 60 minutes in an hour, so 8 hours * 60 minutes/hour = 480 minutes.
+- Therefore, 480 minutes / 5 minutes/sandwich = 96 sandwiches.
+
+Next, let's determine the number of jalapeno pepper slices needed:
+- Each sandwich requires 4 slices of jalapeno pepper.
+
+Finally, let's calculate the number of jalapeno peppers required:
+- 96 sandwiches / 4 slices/sandwich = 24 peppers.
+
+</reasoning>
+
+<answer>
+48
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+48.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Pedro, Linden, and Jesus are playing a game. Jesus has 60 squares. Linden has 75 squares. Pedro has 200. How many more squares does Pedro have than both Jesus and Linden combined?
+ -------------------- 
+[92mGround Truth:[0m
+65
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine how many more squares Pedro has than both Jesus and Linden combined, we need to follow these steps:
+1. Calculate the total number of squares that Jesus and Linden have together.
+2. Subtract the total number of squares that Jesus and Linden have from the number of squares that Pedro has.
+
+First, let's find the total number of squares that Jesus and Linden have together:
+- Jesus has 60 squares.
+- Linden has 75 squares.
+- Total squares by Jesus and Linden = 60 + 75 = 135 squares.
+
+Next, we subtract the total number of squares that Jesus and Linden have from the number of squares that Pedro has:
+- Pedro has 200 squares.
+- Total squares by Jesus and Linden = 135 squares.
+- Difference = 200 - 135 = 65 squares.
+
+Therefore, Pedro has 65 more squares than both Jesus and Linden combined.
+</reasoning>
+<answer>
+65
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+65.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+The math teacher would be happy if the class average test score was at least 85. There are 10 students in the class, 5 of which scored a 92 on the test and 4 of which scored an 80. What would the last student have to score to at least make the teacher happy?
+ -------------------- 
+[92mGround Truth:[0m
+70
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine the minimum score the last student needs to achieve to make the teacher happy, we first need to calculate the total score of the students who have already taken their tests. The total score for the 5 students who scored 92 is \(5 \times 92 = 460\), and the total score for the 4 students who scored 80 is \(4 \times 80 = 320\). Adding these together gives us the total score of the 9 students who have taken the test, which is \(460 + 320 = 780\).
+
+The teacher wants the class average to be at least 85. Therefore, the total score for all 10 students should be at least \(10 \times 85 = 850\). Since the total score of the 9 students is 780, the last student needs to score at least \(850 - 780 = 70\) to meet the teacher's happiness criterion.
+</reasoning>
+
+<answer>
+The last student would have to score at least 70 to make the teacher happy.
+ -------------------- 
+[93mExtracted (robust):[0m
+None
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Emmett does 12 jumping jacks, 8 pushups, and 20 situps. What percentage of his exercises were pushups?
+ -------------------- 
+[92mGround Truth:[0m
+20
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine the percentage of Emmett's exercises that were pushups, we need to follow these steps:
+1. Calculate the total number of exercises Emmett did.
+2. Identify the number of pushups Emmett did.
+3. Calculate the percentage of pushups by dividing the number of pushups by the total number of exercises and then multiplying by 100.
+
+First, let's find the total number of exercises:
+- Jumping jacks: 12
+- Pushups: 8
+- Situps: 20
+
+Total exercises = 12 + 8 + 20 = 40
+
+Next, we identify the number of pushups:
+- Pushups: 8
+
+Now, we calculate the percentage of pushups:
+Percentage of pushups = (Number of pushups / Total number of exercises) * 100
+Percentage of pushups = (8 / 40) * 100
+Percentage of pushups = 0.2 * 100
+Percentage of pushups = 20%
+</reasoning>
+
+<answer>
+20%
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+20.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+A store sold a certain brand of jeans for $40. They only have few pairs of jeans left so they decided to give 10% discount on every two pairs of jeans bought by a customer at any one time. How much will a customer pay for 3 pairs of jeans?
+ -------------------- 
+[92mGround Truth:[0m
+112
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+The store offers a 10% discount on every two pairs of jeans bought at a time. Therefore, if a customer buys 3 pairs of jeans, they will receive the discount on the first two pairs of jeans. Since each pair of jeans costs $40, the original price for two pairs is $40 + $40 = $80. A 10% discount on $80 is $80 * 0.10 = $8. Thus, the discounted price for the first two pairs of jeans is $80 - $8 = $72. The third pair of jeans will still cost $40.
+ -------------------- 
+[93mExtracted (robust):[0m
+None
+
+  0%|          | 1/3736 [01:55<120:16:50, 115.93s/it]                                                     {'loss': 0.0406, 'grad_norm': 0.06828480213880539, 'learning_rate': 3e-06, 'completion_length': 223.75, 'zero_std_ratio': 0.25, 'sdpo_group_has_donor_frac': 1.0, 'sdpo_failed_frac': 0.0625, 'rewards/xmlcount_reward_func': 0.4234999939799309, 'rewards/soft_format_reward_func': 0.0, 'rewards/strict_format_reward_func': 0.0, 'rewards/int_reward_func': 0.1875, 'rewards/correctness_reward_func': 1.6875, 'reward': 2.2984999418258667, 'reward_std': 0.6335943937301636, 'sdpo_loss': 0.04056820645928383, 'epoch': 0.0}
+  0%|          | 1/3736 [01:55<120:16:50, 115.93s/it]  0%|          | 2/3736 [01:58<51:17:20, 49.45s/it]                                                     {'loss': 0.102, 'grad_norm': 0.07265348732471466, 'learning_rate': 3e-06, 'sdpo_loss': 0.10195371601730585, 'epoch': 0.0}
+  0%|          | 2/3736 [01:58<51:17:20, 49.45s/it]  0%|          | 3/3736 [02:01<29:13:23, 28.18s/it]                                                   {'loss': 0.0385, 'grad_norm': 0.05686168745160103, 'learning_rate': 3e-06, 'sdpo_loss': 0.038487855810672045, 'epoch': 0.0}
+  0%|          | 3/3736 [02:01<29:13:23, 28.18s/it]  0%|          | 4/3736 [02:04<18:52:00, 18.20s/it]                                                   {'loss': 0.0817, 'grad_norm': 0.05917591229081154, 'learning_rate': 3e-06, 'sdpo_loss': 0.081689334474504, 'epoch': 0.0}
+  0%|          | 4/3736 [02:04<18:52:00, 18.20s/it]-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+The Donaldsons pay $15 per hour for babysitting. The Merck family pays $18 per hour and the Hille family pays $20 per hour for babysitting. Layla babysat for the Donaldsons for 7 hours, the Merck family for 6 hours and the Hille family for 3 hours. How many dollars did Layla earn babysitting?
+ -------------------- 
+[92mGround Truth:[0m
+273
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine how much Layla earned babysitting, we need to calculate the earnings from each family separately and then sum them up.
+
+1. For the Donaldsons:
+   - Hourly rate: $15
+   - Hours babysat: 7
+   - Earnings: $15/hour * 7 hours = $105
+
+2. For the Merck family:
+   - Hourly rate: $18
+   - Hours babysat: 6
+   - Earnings: $18/hour * 6 hours = $108
+
+3. For the Hille family:
+   - Hourly rate: $20
+   - Hours babysat: 3
+   - Earnings: $20/hour * 3 hours = $60
+
+Now, we add up the earnings from all three families:
+- Donaldsons: $105
+- Merck family: $108
+- Hille family: $60
+
+Total earnings: $105 + $108 + $60 = $273
+</reasoning>
+
+<answer>
+$273
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+273.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+John has 20% more boxes than Jules. Jules has 5 more boxes than Joseph. Joseph has 80% fewer boxes than Stan. If Stan has 100 boxes, how many boxes does John have?
+ -------------------- 
+[92mGround Truth:[0m
+30
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To find out how many boxes John has, we need to follow the relationships given in the problem step by step.
+
+1. We know that Stan has 100 boxes.
+2. Joseph has 80% fewer boxes than Stan. Therefore, Joseph has 20% of Stan's boxes.
+   \[
+   \text{Joseph's boxes} = 0.20 \times 100 = 20 \text{ boxes}
+   \]
+3. Jules has 5 more boxes than Joseph.
+   \[
+   \text{Jules's boxes} = 20 + 5 = 25 \text{ boxes}
+   \]
+4. John has 20% more boxes than Jules.
+   \[
+   \text{John's boxes} = 25 + 0.20 \times 25 = 25 + 5 = 30 \text{ boxes}
+   \]
+</reasoning>
+<answer>
+30
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+30.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+The average GPA for 6th graders is 93, the 7th graders is 2 more than the 6th graders and the 8th graders average GPA is 91.  What is the average GPA for the school?
+ -------------------- 
+[92mGround Truth:[0m
+93
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To find the average GPA for the school, we need to calculate the average GPA for each grade and then find the overall average. 
+
+1. The average GPA for 6th graders is given as 93.
+2. The average GPA for 7th graders is 2 more than the 6th graders, so it is 93 + 2 = 95.
+3. The average GPA for 8th graders is given as 91.
+
+To find the overall average GPA, we sum the average GPAs of the three grades and then divide by the number of grades.
+
+Sum of the average GPAs = 93 + 95 + 91 = 279
+
+Number of grades = 3
+
+Overall average GPA = 279 / 3 = 93
+</reasoning>
+
+<answer>
+The average GPA for the school is 93.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+93.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+At the beginning of an academic year, there were 15 boys in a class and the number of girls was 20% greater. Later in the year, transfer students were admitted such that the number of girls doubled but the number of boys remained the same. How many students are in the class now?
+ -------------------- 
+[92mGround Truth:[0m
+51
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+1. Initially, there are 15 boys in the class.
+2. The number of girls is 20% greater than the number of boys.
+3. To find the number of girls, we calculate 20% of 15 and add it to the initial number of boys.
+4. 20% of 15 is 0.20 * 15 = 3.
+5. Therefore, the initial number of girls is 15 + 3 = 18.
+6. Later in the year, the number of girls doubles.
+7. The new number of girls is 18 * 2 = 36.
+8. The number of boys remains the same at 15.
+9. To find the total number of students in the class now, we add the number of boys and girls.
+10. Total students = 15 boys + 36 girls = 51 students.
+</reasoning>
+ -------------------- 
+[93mExtracted (robust):[0m
+None
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Thirty students run in a charity race to raise money for the hurricane victims. Ten of the students raised $20 each. The rest of the students raised $30 each. How much did the students raise in all?
+ -------------------- 
+[92mGround Truth:[0m
+800
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine the total amount of money raised by the students, we need to calculate the amount raised by each group of students and then sum these amounts.
+
+1. The first group consists of ten students, and each raised $20.
+2. The second group consists of the remaining twenty students, and each raised $30.
+
+First, let's calculate the total amount raised by the first group:
+\[ 10 \text{ students} \times \$20 \text{ per student} = \$200 \]
+
+Next, let's calculate the total amount raised by the second group:
+\[ 20 \text{ students} \times \$30 \text{ per student} = \$600 \]
+
+Now, we add the amounts raised by both groups to find the total amount raised by all the students:
+\[ \$200 + \$600 = \$800 \]
+
+<answer>
+The students raised a total of $800.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+800.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+A dragon hoards jewels and gold in its cave. A jealous king snuck in and stole three prize jewels. The dragon burned him to a crisp and stole back its jewels, along with twice as many of the king’s crown jewels from his crown that melted in the dragon’s fire. The new jewels were a third of the number of jewels the dragon had owned before. How many jewels did the dragon own in the end?
+ -------------------- 
+[92mGround Truth:[0m
+24
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+Let's denote the initial number of jewels the dragon owned as \( x \).
+
+1. The king stole 3 jewels, so the dragon had \( x - 3 \) jewels left.
+2. The dragon then stole back 3 jewels and twice as many of the king's crown jewels, which is \( 2 \times 3 = 6 \) jewels.
+3. The new jewels were a third of the number of jewels the dragon had owned before, so we can write the equation:
+   \[
+   3 + 6 = \frac{1}{3}(x - 3)
+   \]
+4. Simplify the equation:
+   \[
+   9 = \frac{1}{3}(x - 3)
+   \]
+5. Multiply both sides by 3 to clear the fraction:
+   \[
+   27 = x - 3
+   \]
+6. Add 3 to both sides to solve for \( x \):
+   \[
+   x = 30
+   \]
+</reasoning>
+<answer>
+The dragon owned 30 jewels in the end.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+30.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Jim has a pail with rocks in it. The average weight of a rock is 1.5 pounds. A local rock collector agrees to pay him $4 for every pound of rocks. If he makes $60 off the sale, how many rocks were in the bucket?
+ -------------------- 
+[92mGround Truth:[0m
+10
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine how many rocks were in the bucket, we need to follow these steps:
+1. Calculate the total weight of the rocks based on the money Jim made.
+2. Divide the total weight by the average weight of a rock to find the number of rocks.
+
+First, we know that Jim made $60 from the sale of the rocks, and he gets $4 for every pound of rocks. Therefore, the total weight of the rocks can be calculated as follows:
+\[ \text{Total weight} = \frac{\text{Total money made}}{\text{Price per pound}} = \frac{60}{4} = 15 \text{ pounds} \]
+
+Next, we know that the average weight of a rock is 1.5 pounds. To find the number of rocks, we divide the total weight by the average weight of a rock:
+\[ \text{Number of rocks} = \frac{\text{Total weight}}{\text{Average weight of a rock}} = \frac{15}{1.5} = 10 \]
+
+</reasoning>
+<answer>
+The bucket contained 10 rocks.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+10.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Two days ago, the temperature in the morning went up 1.5 degrees every 2 hours. If the temperature was 50 degrees at 3 A.M., what was the temperature at 11 A.M.?
+ -------------------- 
+[92mGround Truth:[0m
+56
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine the temperature at 11 A.M., we need to calculate the total increase in temperature from 3 A.M. to 11 A.M., given that the temperature increases by 1.5 degrees every 2 hours.
+
+First, let's find out how many 2-hour intervals are between 3 A.M. and 11 A.M.:
+- From 3 A.M. to 5 A.M. is 2 hours.
+- From 5 A.M. to 7 A.M. is 2 hours.
+- From 7 A.M. to 9 A.M. is 2 hours.
+- From 9 A.M. to 11 A.M. is 2 hours.
+
+There are 4 intervals, and each interval increases the temperature by 1.5 degrees. Therefore, the total increase in temperature is:
+\[ 4 \times 1.5 = 6 \text{ degrees} \]
+
+Starting the temperature at 3 A.M., the temperature at 11 A.M. is:
+\[ 50 + 6 = 56 \text{ degrees} \]
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+None
+
+  0%|          | 5/3736 [03:39<47:31:56, 45.86s/it]                                                   {'loss': 0.0569, 'grad_norm': 0.09424275159835815, 'learning_rate': 3e-06, 'completion_length': 242.59375, 'zero_std_ratio': 0.0, 'sdpo_group_has_donor_frac': 1.0, 'sdpo_failed_frac': 0.1875, 'rewards/xmlcount_reward_func': 0.4065937474370003, 'rewards/soft_format_reward_func': 0.0, 'rewards/strict_format_reward_func': 0.0, 'rewards/int_reward_func': 0.15625, 'rewards/correctness_reward_func': 1.4375, 'reward': 2.000343680381775, 'reward_std': 0.7956825792789459, 'sdpo_loss': 0.056852513924241066, 'epoch': 0.0}
+  0%|          | 5/3736 [03:39<47:31:56, 45.86s/it]  0%|          | 6/3736 [03:42<32:27:03, 31.32s/it]                                                   {'loss': 0.0835, 'grad_norm': 0.04614437371492386, 'learning_rate': 3e-06, 'sdpo_loss': 0.08346161060035229, 'epoch': 0.0}
+  0%|          | 6/3736 [03:42<32:27:03, 31.32s/it]  0%|          | 7/3736 [03:45<22:53:20, 22.10s/it]                                                   {'loss': 0.0779, 'grad_norm': 0.05409066379070282, 'learning_rate': 3e-06, 'sdpo_loss': 0.07791867293417454, 'epoch': 0.0}
+  0%|          | 7/3736 [03:45<22:53:20, 22.10s/it]  0%|          | 8/3736 [03:48<16:36:13, 16.03s/it]                                                   {'loss': 0.1441, 'grad_norm': 0.10165172815322876, 'learning_rate': 3e-06, 'sdpo_loss': 0.14408754697069526, 'epoch': 0.0}
+  0%|          | 8/3736 [03:48<16:36:13, 16.03s/it]-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+John runs a website that gets 30000 visits a month, for a normal 30 day month.  He gets $.01 per visit.  How much does he make per day?
+ -------------------- 
+[92mGround Truth:[0m
+10
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine how much John makes per day, we need to follow these steps:
+1. Calculate the total number of visits John gets in a day.
+2. Multiply the total number of visits by the payment per visit to find the daily earnings.
+
+First, we know John's website gets 30,000 visits in a 30-day month. To find the number of visits per day, we divide the total number of visits by the number of days in the month:
+\[ \text{Visits per day} = \frac{30,000}{30} = 1,000 \]
+
+Next, we know John earns $0.01 per visit. To find his daily earnings, we multiply the number of visits per day by the payment per visit:
+\[ \text{Daily earnings} = 1,000 \times 0.01 = 10 \]
+
+</reasoning>
+<answer>
+John makes $10 per day.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+10.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Two siblings, Eman and Frank, agreed to buy a new computer table, computer chair, and a joystick. The computer table costs $140, the computer chair costs $100, and the joystick costs $20. Eman agreed to pay for the computer chair while Frank agreed to pay for the computer table. Then Frank agreed to pay 1/4 of the price of the joystick and the rest will be paid by Eman. How much more money will Frank spend than Eman?
+ -------------------- 
+[92mGround Truth:[0m
+30
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+First, let's determine the total amount each sibling will spend.
+
+Eman will pay for the computer chair, which costs $100.
+Frank will pay for the computer table, which costs $140.
+Frank will also pay 1/4 of the price of the joystick, which is 1/4 * $20 = $5.
+
+Now, let's calculate the total amount each sibling will spend:
+
+Eman's total spending: $100 (computer chair) + $20 (joystick) = $120
+Frank's total spending: $140 (computer table) + $5 (joystick) = $145
+
+Next, let's find the difference in spending between Frank and Eman:
+
+Difference = Frank's total spending - Eman's total spending
+Difference = $145 - $120
+Difference = $25
+</reasoning>
+<answer>
+25
+ -------------------- 
+[93mExtracted (robust):[0m
+None
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Carl types at a speed of 50 words per minute. If he types continuously for 4 hours per day, how many words can he type in 7 days?
+ -------------------- 
+[92mGround Truth:[0m
+84000
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To find out how many words Carl can type in 7 days, we need to calculate the number of words he types in one day and then multiply that by 7.
+
+First, let's calculate the number of words Carl types in one day:
+- Carl types at a speed of 50 words per minute.
+- There are 60 minutes in an hour.
+- Therefore, in one hour, Carl types 50 words/minute * 60 minutes/hour = 3000 words/hour.
+- Carl types for 4 hours per day.
+- Therefore, in one day, Carl types 3000 words/hour * 4 hours/day = 12000 words/day.
+
+Next, let's calculate the number of words Carl types in 7 days:
+- In one day, Carl types 12000 words/day.
+- Therefore, in 7 days, Carl types 12000 words/day * 7 days = 84000 words.
+
+</reasoning>
+<answer>
+Carl types 84000 words in 7 days.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+7.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Karlee has 100 grapes and 3/5 as many strawberries as grapes. Giana and Ansley, two of her friends, come visiting, and she gives each of them 1/5 of each fruit. How many fruits is Karlee left with in total?
+ -------------------- 
+[92mGround Truth:[0m
+96
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+Karlee has 100 grapes and 3/5 as many strawberries as grapes. This means she has 100 * (3/5) = 60 strawberries. When she gives each of her friends 1/5 of each fruit, she gives away 100 * (1/5) = 20 grapes and 60 * (1/5) = 12 strawberries. Therefore, she is left with 100 - 20 = 80 grapes and 60 - 12 = 48 strawberries. In total, she is left with 80 + 48 = 128 fruits.
+</reasoning>
+<answer>
+128
+ -------------------- 
+[93mExtracted (robust):[0m
+None
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+On Friday, Hank opened his used-bicycle store with a stock of bicycles, all fixed-up and ready to ride. Over the course of the day, he sold 10 bicycles and bought an additional 15 to fix up. On Saturday, he sold 12 bicycles and bought 8 more. And on Sunday, he sold 9 bicycles and bought 11 more. What was the net increase in the number of bicycles in stock in Hank's store over the three days?
+ -------------------- 
+[92mGround Truth:[0m
+3
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine the net increase in the number of bicycles in stock over the three days, we need to calculate the total number of bicycles sold and bought each day and then find the difference. 
+
+On Friday:
+- Hank sold 10 bicycles.
+- He bought 15 bicycles.
+- Net increase on Friday = 15 - 10 = 5 bicycles.
+
+On Saturday:
+- Hank sold 12 bicycles
+- He bought 8 bicycles.
+- Net increase on Saturday = 8 - 12 = -4 bicycles.
+
+On Sunday:
+- Hank sold 9 bicycles.
+- He bought 11 bicycles.
+- Net increase on Sunday = 11 - 9 = 2 bicycles.
+
+To find the total net increase over the three days, we sum the net increases for each day:
+- Total net increase = Net increase on Friday + Net increase on Saturday + Net increase on Sunday
+- Total net increase = 5 + (-4) + 2 = 3 bicycles
+
+<answer>
+The net increase in the number of bicycles in stock in Hank's store over the three days is 3 bicycles.
+ -------------------- 
+[93mExtracted (robust):[0m
+None
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Jaylen has 5 carrots and 2 cucumbers. Jaylen has twice as many bell peppers as Kristin. Jaylen has 3 less than half as many green beans as Kristin. If Kristin has 2 bell peppers and 20 green beans, how many vegetables does Jaylen have in total?
+ -------------------- 
+[92mGround Truth:[0m
+18
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine the total number of vegetables Jaylen has, we need to calculate the number of each type of vegetable he possesses based on the information given.
+
+1. Jaylen has 5 carrots.
+2. Jaylen has 2 cucumbers.
+3. Jaylen has twice as many bell peppers as Kristin. Kristin has 2 bell peppers, so Jaylen has \(2 \times 2 = 4\) bell peppers.
+4. Jaylen has 3 less than half as many green beans as Kristin. Kristin has 20 green beans, so Jaylen has \(\frac{20}{2} - 3 = 10 - 3 = 7\) green beans.
+
+Now, we add up all the vegetables Jaylen has:
+- Carrots: 5
+- Cucumbers: 2
+- Bell peppers: 4
+- Green beans: 7
+
+Total = 5 + 2 + 4 + 7 = 18
+
+</reasoning>
+<answer>
+18
+ -------------------- 
+[93mExtracted (robust):[0m
+None
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+In order to train for his fights Rocky would run 4 miles on day one of training.  Rocky would double the miles for day 2, and triple the miles from day 2 for day 3.  How many miles did Rocky run in the first three days of training?
+ -------------------- 
+[92mGround Truth:[0m
+36
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine the total miles Rocky ran in the first three days of training, we need to calculate the miles he ran each day and then sum them up. On day 1, Rocky ran 4 miles. On day 2, he ran double the miles from day 1, which is 4 * 2 = 8 miles. On day 3, he ran triple the miles from day 2, which is 8 * 3 = 24 miles. Adding these distances together gives us the total miles run in the first three days.
+</reasoning>
+<answer>
+Rocky ran a total of 36 miles in the first three days of training.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+36.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Cleo and Ignacio placed 30 of their marbles in a jar on a Monday. They took 3/5 of the marbles from the jar the next day and divided them equally. On the third day, Cleo took 1/2 of the marbles remaining in the jars. How many marbles did Cleo have on the third day?
+ -------------------- 
+[92mGround Truth:[0m
+15
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+Cleo and Ignacio initially placed 30 marbles in the jar. On the next day, they took 3/5 of the marbles, which is 30 * 3/5 = 18 marbles. They divided these 18 marbles equally, so each took 18 / 2 = 9 marbles. Therefore, there were 30 - 18 = 12 marbles remaining in the jar. On the third day, Cleo took 1/2 of the remaining marbles, which is 12 * 1/2 = 6 marbles.
+</reasoning>
+<answer>
+Cleo had 6 marbles on the third day.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+6.0
+
+  0%|          | 9/3736 [05:17<40:09:38, 38.79s/it]                                                   {'loss': 0.1369, 'grad_norm': 0.07685846835374832, 'learning_rate': 3e-06, 'completion_length': 212.65625, 'zero_std_ratio': 0.0, 'sdpo_group_has_donor_frac': 0.5, 'sdpo_failed_frac': 0.75, 'rewards/xmlcount_reward_func': 0.32184373401105404, 'rewards/soft_format_reward_func': 0.0, 'rewards/strict_format_reward_func': 0.0, 'rewards/int_reward_func': 0.203125, 'rewards/correctness_reward_func': 0.9375, 'reward': 1.462468683719635, 'reward_std': 0.8771153949201107, 'sdpo_loss': 0.13691668957471848, 'epoch': 0.0}
+  0%|          | 9/3736 [05:17<40:09:38, 38.79s/it]  0%|          | 10/3736 [05:20<28:44:53, 27.78s/it]                                                    {'loss': 0.0934, 'grad_norm': 0.10944908857345581, 'learning_rate': 3e-06, 'sdpo_loss': 0.09337620995938778, 'epoch': 0.0}
+  0%|          | 10/3736 [05:20<28:44:53, 27.78s/it]  0%|          | 11/3736 [05:23<20:55:30, 20.22s/it]                                                    {'loss': 0.0896, 'grad_norm': 0.10661128163337708, 'learning_rate': 3e-06, 'sdpo_loss': 0.08960756659507751, 'epoch': 0.0}
+  0%|          | 11/3736 [05:23<20:55:30, 20.22s/it]  0%|          | 12/3736 [05:26<15:33:01, 15.03s/it]                                                    {'loss': 0.1021, 'grad_norm': 0.16312074661254883, 'learning_rate': 3e-06, 'sdpo_loss': 0.10206134972395375, 'epoch': 0.0}
+  0%|          | 12/3736 [05:26<15:33:01, 15.03s/it]-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+There are 14 green papayas on the papaya tree.  On Friday, two of the fruits turned yellow.  On Sunday, twice as many fruits as on Friday turn yellow.  How many green papayas are left on the tree?
+ -------------------- 
+[92mGround Truth:[0m
+8
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+Initially, there are 14 green papayas on the tree. On Friday, 2 papayas turn yellow, so there are 14 - 2 = 12 green papayas left. On Sunday, twice as many fruits as on Friday turn yellow, which means 2 * 2 = 4 papayas turn yellow. Therefore, there are 12 - 4 = 8 green papayas left on the tree.
+</reasoning>
+<answer>88</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+88.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Samuel swept the porch and cleared nine-tenths of the dust particles from it. As he walked across the porch afterward, his shoes left 223 dust particles behind. How many dust particles were on the porch before Samuel swept if there were 331 after he walked across it?
+ -------------------- 
+[92mGround Truth:[0m
+1080
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+Samuel cleared nine-tenths of the dust particles from the porch, so he left one-tenth of the dust particles behind. His shoes left 223 dust particles behind, so the total number of dust particles after sweeping is the sum of the particles left behind and the particles left behind by his shoes. We know that the total number of dust particles after sweeping is 331. Therefore, we can set up the equation:
+
+\[ \frac{1}{10}x + 223 = 331 \]
+
+To find the original number of dust particles, we need to solve for \( x \). First, isolate the term involving \( x \) by subtracting 223 from both sides:
+
+\[ \frac{1}{10}x = 331 - 223 \]
+\[ \frac{1}{10}x = 108 \]
+
+Next, solve for \( x \) by multiplying both sides by 10:
+
+\[ x = 108 \times 10 \]
+\[ x = 1080 \]
+</reasoning>
+<answer>1080
+ -------------------- 
+[93mExtracted (robust):[0m
+None
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Inez has $150. She spends one-half on hockey skates and a certain amount on hockey pads. If Inez has $25 remaining, how much did the hockey pads cost, together, in dollars?
+ -------------------- 
+[92mGround Truth:[0m
+50
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+Inez starts with $150 and spends half of it on hockey skates. Therefore, she spends \( \frac{150}{2} = 75 \) dollars on the skates. After buying the skates, she has \( 150 - 75 = 75 \) dollars left. We are told that she has $25 remaining after buying the hockey pads. Therefore, the cost of the hockey pads is \( 75 - 25 = 50 \) dollars.
+</reasoning>
+<answer>
+The hockey pads cost $50 together.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+50.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Every time Carl earned $0.50 he would go to the corner market and buy a candy bar.  Carl's neighbor said he would pay him $0.75 every week for taking out his trash.  At the end of four weeks, how many candy bars will Carl be able to buy?
+ -------------------- 
+[92mGround Truth:[0m
+6
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine how many candy bars Carl can buy at the end of four weeks, we need to follow these steps:
+1. Calculate the total amount of money Carl earns from taking out his trash in four weeks.
+2. Determine how many candy bars Carl can buy with that total amount.
+
+First, let's calculate the total amount of money Carl earns in four weeks:
+- Carl earns $0.75 per week.
+- Over four weeks, he earns \( 0.75 \times 4 = 3.00 \) dollars.
+
+Next, we need to figure out how many candy bars Carl can buy with $3.00:
+- Each candy bar costs $0.50.
+- Therefore, the number of candy bars Carl can buy is \( \frac{3.00}{0.50} = 6 \).
+
+</reasoning>
+<answer>
+Carl will be able to buy 6 candy bars at the end of four weeks.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+6.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+There are enough provisions in a castle to feed 300 people for 90 days. After 30 days, 100 people leave the castle. How many more days are left until all the food runs out?
+ -------------------- 
+[92mGround Truth:[0m
+90
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+Initially, the castle has enough provisions to feed 300 people for 90 days. This means the total amount of food is enough for 300 people for 90 days. After 30 days, 100 people leave the castle, so there are 300 - 100 = 200 people remaining. The food was originally enough to feed 300 people for 90 days, which is equivalent to 300 * 90 = 27000 person-days of food. After 30 days, 300 people have consumed 300 * 30 = 9000 person-days of food. Therefore, there are still 27000 - 9000 = 18000 person-days of food left. With 200 people remaining, the food will last for 18000 / 200 = 90 days. So, the number of days of food left is 90 - 30 = 60 days.
+</reasoning>
+<answer>
+60
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+60.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Hazel put up a lemonade stand. She sold half her lemonade to a construction crew. She sold 18 cups to kids on bikes. She gave away half that amount to her friends. Then she drank the last cup of lemonade herself. How many cups of lemonade did Hazel make?
+ -------------------- 
+[92mGround Truth:[0m
+56
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine how many cups of lemonade Hazel made, we need to work backwards from the information given. She sold half of her lemonade to a construction crew, sold 18 cups to kids on bikes, gave away half of that amount to her friends, and then drank the last cup herself.
+
+Let's denote the total number of cups Hazel made as \( x \).
+
+1. She sold half of her lemonade to a construction crew, so she sold \( \frac{x}{2} \) cups.
+2. She sold 18 cups to kids on bikes.
+3. She gave away half of that amount to her friends, so she gave away \( \frac{18}{2} = 9 \) cups.
+4. She drank the last cup herself.
+
+The total number of cups sold is given by:
+\[ \frac{x}{2} + 18 + 9 + 1 = x \]
+
+Simplifying this equation:
+\[ 2x + 28 = x \]
+\[ x = 56 \]
+</reasoning>
+
+<answer>
+Hazel made 56 cups of lemonade.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+56.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+David swims the 100-meter freestyle in 48 seconds.  He swims the 100-meter backstroke 4 seconds slower than he swims the 100-meter freestyle, he swims the 100-meter butterfly 3 seconds slower than he swims the 100-meter backstroke, and he swims the 100-meter breaststroke 2 seconds slower than he swims the 100-meter butterfly.  What is the combined length of time, in seconds, it would take for him to swim all four 100-meter events (the freestyle, the backstroke, the butterfly, and the breaststroke)?
+ -------------------- 
+[92mGround Truth:[0m
+212
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+David swims the 100-meter freestyle in 48 seconds. He swims the 100-meter backstroke 4 seconds slower than he swims the 100-meter freestyle, so it takes him 48 + 4 = 52 seconds. He swims the 100-meter butterfly 3 seconds slower than he swims the 100-meter backstroke, so it takes him 52 + 3 = 55 seconds. He swims the 100-meter breaststroke 2 seconds slower than he swims the 100-meter butterfly, so it takes him 55 + 2 = 57 seconds. To find the combined length of time it would take for him to swim all four 100-meter events, we add up the times for each event: 48 + 52 + 55 + 57 = 212 seconds.
+</reasoning>
+<answer>
+The combined length of time it would take for him to swim all four 100-meter events is 212 seconds.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+212.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+There are 90 students who have lunch during period 5. Today, two-thirds of the students sat in the cafeteria, while the remainder sat at the covered picnic tables outside. But some yellow-jackets were attracted to their food, and so one-third of the students outside jumped up and ran inside to the cafeteria, while 3 of the students in the cafeteria went outside to see what all the fuss was about. How many students are now in the cafeteria?
+ -------------------- 
+[92mGround Truth:[0m
+67
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+First, we need to determine how many students initially sat in the cafeteria and how many sat at the covered picnic tables outside. Two-thirds of the 90 students sat in the cafeteria, so:
+\[ \frac{2}{3} \times 90 = 60 \]
+Thus, 60 students sat in the cafeteria. The remaining students sat at the covered picnic tables outside, so:
+\[ 90 - 60 = 30 \]
+So, 30 students sat at the covered picnic tables outside.
+
+Next, one-third of the students outside jumped up and ran inside to the cafeteria, so:
+\[ \frac{1}{3} \times 30 = 10 \]
+Thus, 10 students ran inside to the cafeteria.
+
+Then, 3 students in the cafeteria went outside, so:
+\[ 60 - 3 = 57 \]
+
+Finally, we add the 10 students who ran inside to the remaining students:
+\[ 57 + 10 = 67 \]
+</reasoning>
+
+<answer>
+67
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+67.0
+
+  0%|          | 13/3736 [07:20<46:21:08, 44.82s/it]                                                    {'loss': 0.0654, 'grad_norm': 0.0935806855559349, 'learning_rate': 3e-06, 'completion_length': 204.71875, 'zero_std_ratio': 0.125, 'sdpo_group_has_donor_frac': 1.0, 'sdpo_failed_frac': 0.3125, 'rewards/xmlcount_reward_func': 0.436593733727932, 'rewards/soft_format_reward_func': 0.0, 'rewards/strict_format_reward_func': 0.0, 'rewards/int_reward_func': 0.25, 'rewards/correctness_reward_func': 1.25, 'reward': 1.9365937113761902, 'reward_std': 0.6534256264567375, 'sdpo_loss': 0.06543868081644177, 'epoch': 0.0}
+  0%|          | 13/3736 [07:20<46:21:08, 44.82s/it]  0%|          | 14/3736 [07:23<33:20:55, 32.26s/it]                                                    {'loss': 0.0839, 'grad_norm': 0.0934656411409378, 'learning_rate': 3e-06, 'sdpo_loss': 0.08394972793757915, 'epoch': 0.0}
+  0%|          | 14/3736 [07:23<33:20:55, 32.26s/it]  0%|          | 15/3736 [07:26<24:16:57, 23.49s/it]                                                    {'loss': 0.0979, 'grad_norm': 0.0617254376411438, 'learning_rate': 3e-06, 'sdpo_loss': 0.0978963878005743, 'epoch': 0.0}
+  0%|          | 15/3736 [07:26<24:16:57, 23.49s/it]  0%|          | 16/3736 [07:29<17:57:15, 17.38s/it]                                                    {'loss': 0.1036, 'grad_norm': 0.11904513090848923, 'learning_rate': 3e-06, 'sdpo_loss': 0.10361291095614433, 'epoch': 0.0}
+  0%|          | 16/3736 [07:29<17:57:15, 17.38s/it]-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Melissa is repairing her shoes. For each shoe, it takes her 5 minutes to replace the buckle and 10 minutes to even out the heel. How many minutes does Melissa spend on this project total?
+ -------------------- 
+[92mGround Truth:[0m
+30
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+Melissa is repairing her shoes. For each shoe, it takes her 5 minutes to replace the buckle and 10 minutes to even out the heel. To find the total time she spends on this project, we need to consider the time spent on each task for both shoes and then sum the times for both shoes.
+</reasoning>
+<answer>
+Melissa spends a total of 30 minutes on this project.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+30.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+James invests $2000 a week into his bank account.  He had $250,000 in his account when the year started.  At the end of the year, he gets a windfall that is worth 50% more than what he has in his bank account.   How much money does he have?
+ -------------------- 
+[92mGround Truth:[0m
+885,000
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+James invests $2000 a week into his bank account for 52 weeks, so he invests a total of $2000 * 52 = $104,000.
+He initially had $250,000 in his account, so after a year, he has $250,000 + $104,000 = $354,000 in his account.
+The windfall money is worth 50% more than what he has in his bank account, so it is worth 0.5 * $354,000 = $177,000.
+Therefore, the total amount of money James has is $354,000 + $177,000 = $531,000.
+</reasoning>
+<answer>
+James has $531,000.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+0.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+There are 30 major league baseball stadiums. Zach has a goal to take his son to see at least one game at each one. He has calculated the average cost for them to travel and see a game will be $900 per stadium. Zach can save $1,500 per year for his baseball stadium trips. How many years will it take Zach to accomplish his goal?
+ -------------------- 
+[92mGround Truth:[0m
+18
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine how many years it will take Zach to accomplish his goal of taking his son to see at least one game at each of the 30 major league baseball stadiums, we need to follow these steps:
+
+1. Calculate the total cost for them to travel and see a game at all 30 stadiums.
+2. Determine how long it will take Zach to save this amount given that he saves $1,500 per year.
+
+First, let's calculate the total cost:
+- The average cost per stadium is $900.
+- There are 30 stadiums.
+- Therefore, the total cost is \(900 \times 30 = 27,000\).
+
+Next, we need to find out how many years it will take Zach to save $27,000:
+- Zach saves $1,500 per year.
+- To find the number of years, we divide the total cost by the annual savings: \(27,000 \div 1,500 = 18\).
+
+</reasoning>
+
+<answer>
+18
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+18.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Ahmed and Emily are having a contest to see who can get the best grade in the class. There have been 9 assignments and Ahmed has a 91 in the class. Emily has a 92. The final assignment is worth the same amount as all the other assignments. Emily got a 90 on the final assignment. What is the minimum grade Ahmed needs to get to beat Emily if all grades are whole numbers?
+ -------------------- 
+[92mGround Truth:[0m
+100
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine the minimum grade Ahmed needs to beat Emily, we need to compare their current grades after 9 assignments and the impact of the final assignment. Ahmed has a 91, and Emily has a 92, but Emily received a 90 on the final assignment. Since the final assignment is worth the same as all the other assignments, Emily's final grade will be the sum of her 9 assignment grades plus her final assignment grade. Ahmed's final grade will be the sum of his 9 assignment grades plus his final assignment grade. To beat Emily, Ahmed's final grade must be greater than Emily's final grade. Ahmed's current grade is 91, and Emily's current grade is 92. Emily's final assignment grade is 90. Therefore, Ahmed's final grade must be greater than Emily's current grade plus her final assignment grade, which is 92 + 90 = 182. Since Ahmed's current grade is 91, he needs at least a 93 on the final assignment to beat Emily. Therefore, the minimum grade Ahmed needs to beat Emily is 93.
+</reasoning>
+<answer>
+93
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+93.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Suraya picked 12 apples more than Caleb, and Caleb picked 5 apples less than Kayla. If Kayla picked 20 apples, how many more apples did Suraya pick than Kayla?
+ -------------------- 
+[92mGround Truth:[0m
+7
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+To determine how many more apples Suraya picked than Kayla, we need to find out how many apples each person picked and then calculate the difference.
+
+1. We know that Kayla picked 20 apples.
+2. Caleb picked 5 apples less than Kayla. Therefore, Caleb picked \(20 - 5 = 15\) apples.
+3. Suraya picked 12 apples more than Caleb. Therefore, Suraya picked \(15 + 12 = 27\) apples.
+
+Now, we can find how many more apples Suraya picked than Kayla by subtracting the number of apples Kayla picked from the number of apples Suraya picked:
+\[ 27 - 20 = 7 \]
+
+So, Suraya picked 7 more apples than Kayla.
+</reasoning>
+
+<answer>
+Suraya picked 7 more apples than Kayla.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+7.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Nico borrows 3 books from the library on Monday.  On Monday, he reads the first book with a total of 20 pages.  On Tuesday, he reads the second book with a total of 12 pages.  On Wednesday, he reads the third book.  If he has read a total of 51 pages from Monday to Wednesday, how many pages did he read on Wednesday?
+ -------------------- 
+[92mGround Truth:[0m
+19
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+Nico borrows 3 books from the library on Monday. On Monday, he reads the first book with a total of 20 pages. On Tuesday, he reads the second book with a total of 12 pages. On Wednesday, he reads the third book. He has read a total of 51 pages from Monday to Wednesday. To find out how many pages he read on Wednesday, we need to subtract the number of pages he read on Monday and Tuesday from the total number of pages he read from Monday to Wednesday.
+</reasoning>
+<answer>
+First, calculate the total number of pages Nico read on Monday and Tuesday:
+\[ 20 \text{ pages (Monday)} + 12 \text{ pages (Tuesday)} = 32 \text{ pages} \]
+
+Next, subtract the total number of pages read on Monday and Tuesday from the total number of pages read from Monday to Wednesday:
+\[ 51 \text{ pages (total read)} - 32 \text{ pages (Monday and Tuesday)} = 19 \text{ pages} \]
+
+Therefore, Nico read 19 pages on Wednesday.
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+19.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+Chris buys 2 and a half dozen donuts on his way to work to share with his co-workers.  While driving, he eats 10% of the donuts.  Once inside, he grabs another 4 donuts for his afternoon snack.  How many donuts are left for his co-workers?
+ -------------------- 
+[92mGround Truth:[0m
+23
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+Chris buys 2 and a half dozen donuts. Since one dozen equals 12 donuts, 2 and a half dozen equals 2.5 * 12 = 30 donuts.
+He eats 10% of the donuts while driving, which is 0.10 * 30 = 3 donuts.
+After eating 3 donuts, he has 30 - 3 = 27 donuts left.
+Once inside, he grabs another 4 donuts for his afternoon snack, so he has 27 - 4 = 23 donuts left for his co-workers.
+</reasoning>
+<answer>
+23
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+23.0
+
+-------------------- 
+[91mPrompt:[0m
+
+Respond in the following format:
+<reasoning>
+...
+</reasoning>
+<answer>
+...
+</answer>
+
+
+There are one-third as many Ford trucks as Dodge trucks in the parking lot of the Taco Castle.  But there are twice as many Ford trucks as Toyota trucks in this parking lot, and there are half as many Volkswagen Bugs as there are Toyota trucks in this same parking lot.  If there are 5 Volkswagon Bugs in the parking lot, how many Dodge trucks are in the parking lot of the Taco Castle?
+ -------------------- 
+[92mGround Truth:[0m
+60
+ -------------------- 
+[94mResponse:[0m
+<reasoning>
+Given that there are 5 Volkswagen Bugs in the parking lot, and there are half as many Volkswagen Bugs as there are Toyota trucks, we can determine the number of Toyota trucks. Since there are 5 Volkswagen Bugs, there must be 10 Toyota trucks.
+
+Next, we know that there are twice as many Ford trucks as Toyota trucks. Therefore, the number of Ford trucks is \(2 \times 10 = 20\).
+
+We are also told that there are one-third as many Ford trucks as Dodge trucks. Let \(D\) represent the number of Dodge trucks. According to the problem, the number of Ford trucks is \(\frac{1}{3}D\). Since there are 20 Ford trucks, we have:
+
+\[
+\frac{1}{3}D = 20
+\]
+
+To find \(D\), we solve for \(D\) by multiplying both sides of the equation by 3:
+
+\[
+D = 20 \times 3 = 60
+\]
+
+Thus, there are 60 Dodge trucks in the parking lot of the Taco Castle.
+</reasoning>
+<answer>
+</answer>
+ -------------------- 
+[93mExtracted (robust):[0m
+None
+
+  0%|          | 17/3736 [09:00<40:49:19, 39.52s/it]                                                    {'loss': 0.0355, 'grad_norm': 0.14596408605575562, 'learning_rate': 3e-06, 'completion_length': 198.9375, 'zero_std_ratio': 0.125, 'sdpo_group_has_donor_frac': 1.0, 'sdpo_failed_frac': 0.125, 'rewards/xmlcount_reward_func': 0.47753123939037323, 'rewards/soft_format_reward_func': 0.0, 'rewards/strict_format_reward_func': 0.0, 'rewards/int_reward_func': 0.1875, 'rewards/correctness_reward_func': 1.5, 'reward': 2.1650311946868896, 'reward_std': 0.7110112011432648, 'sdpo_loss': 0.03551375865936279, 'epoch': 0.0}
+  0%|          | 17/3736 [09:00<40:49:19, 39.52s/it]Traceback (most recent call last):
+  File "/users/staff/dmi-dmi/xu0005/d1/diffu-grpo/sdpo_traj_train.py", line 233, in <module>
+    main(config=config, model_config=model_config)
+  File "/users/staff/dmi-dmi/xu0005/d1/diffu-grpo/sdpo_traj_train.py", line 227, in main
+    trainer.train()
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/transformers/trainer.py", line 2241, in train
+    return inner_training_loop(
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/transformers/trainer.py", line 2548, in _inner_training_loop
+    tr_loss_step = self.training_step(model, inputs, num_items_in_batch)
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/transformers/trainer.py", line 3740, in training_step
+    self.accelerator.backward(loss, **kwargs)
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/accelerate/accelerator.py", line 2321, in backward
+    self.deepspeed_engine_wrapped.backward(loss, **kwargs)
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/accelerate/utils/deepspeed.py", line 266, in backward
+    self.engine.backward(loss, **kwargs)
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/deepspeed/utils/nvtx.py", line 18, in wrapped_fn
+    ret_val = func(*args, **kwargs)
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/deepspeed/runtime/engine.py", line 2126, in backward
+    self.optimizer.backward(loss, retain_graph=retain_graph)
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/deepspeed/runtime/zero/stage_1_and_2.py", line 2067, in backward
+    self.loss_scaler.backward(loss.float(), retain_graph=retain_graph)
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/deepspeed/runtime/fp16/loss_scaler.py", line 63, in backward
+    scaled_loss.backward(retain_graph=retain_graph)
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/torch/_tensor.py", line 626, in backward
+    torch.autograd.backward(
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/torch/autograd/__init__.py", line 347, in backward
+    _engine_run_backward(
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/torch/autograd/graph.py", line 823, in _engine_run_backward
+    return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 372.00 MiB. GPU 0 has a total capacity of 44.39 GiB of which 318.69 MiB is free. Process 1455513 has 1.98 GiB memory in use. Process 1637272 has 13.69 GiB memory in use. Including non-PyTorch memory, this process has 28.39 GiB memory in use. Of the allocated memory 25.61 GiB is allocated by PyTorch, and 1.98 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)
+[rank0]: Traceback (most recent call last):
+[rank0]:   File "/users/staff/dmi-dmi/xu0005/d1/diffu-grpo/sdpo_traj_train.py", line 233, in <module>
+[rank0]:     main(config=config, model_config=model_config)
+[rank0]:   File "/users/staff/dmi-dmi/xu0005/d1/diffu-grpo/sdpo_traj_train.py", line 227, in main
+[rank0]:     trainer.train()
+[rank0]:   File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/transformers/trainer.py", line 2241, in train
+[rank0]:     return inner_training_loop(
+[rank0]:   File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/transformers/trainer.py", line 2548, in _inner_training_loop
+[rank0]:     tr_loss_step = self.training_step(model, inputs, num_items_in_batch)
+[rank0]:   File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/transformers/trainer.py", line 3740, in training_step
+[rank0]:     self.accelerator.backward(loss, **kwargs)
+[rank0]:   File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/accelerate/accelerator.py", line 2321, in backward
+[rank0]:     self.deepspeed_engine_wrapped.backward(loss, **kwargs)
+[rank0]:   File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/accelerate/utils/deepspeed.py", line 266, in backward
+[rank0]:     self.engine.backward(loss, **kwargs)
+[rank0]:   File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/deepspeed/utils/nvtx.py", line 18, in wrapped_fn
+[rank0]:     ret_val = func(*args, **kwargs)
+[rank0]:   File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/deepspeed/runtime/engine.py", line 2126, in backward
+[rank0]:     self.optimizer.backward(loss, retain_graph=retain_graph)
+[rank0]:   File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/deepspeed/runtime/zero/stage_1_and_2.py", line 2067, in backward
+[rank0]:     self.loss_scaler.backward(loss.float(), retain_graph=retain_graph)
+[rank0]:   File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/deepspeed/runtime/fp16/loss_scaler.py", line 63, in backward
+[rank0]:     scaled_loss.backward(retain_graph=retain_graph)
+[rank0]:   File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/torch/_tensor.py", line 626, in backward
+[rank0]:     torch.autograd.backward(
+[rank0]:   File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/torch/autograd/__init__.py", line 347, in backward
+[rank0]:     _engine_run_backward(
+[rank0]:   File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/torch/autograd/graph.py", line 823, in _engine_run_backward
+[rank0]:     return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+[rank0]: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 372.00 MiB. GPU 0 has a total capacity of 44.39 GiB of which 318.69 MiB is free. Process 1455513 has 1.98 GiB memory in use. Process 1637272 has 13.69 GiB memory in use. Including non-PyTorch memory, this process has 28.39 GiB memory in use. Of the allocated memory 25.61 GiB is allocated by PyTorch, and 1.98 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)
+[1;34mwandb[0m: 
+[1;34mwandb[0m: 🚀 View run [33msdpo_traj_gsm8k_fastdllm_L256_blocklen_64_20260625_202935[0m at: [34mhttps://wandb.ai/sxu/huggingface/runs/ktjjz3ne[0m
+[1;34mwandb[0m: Find logs at: [1;35mwandb/run-20260625_202949-ktjjz3ne/logs[0m
+[rank0]:[W625 20:38:54.283111340 ProcessGroupNCCL.cpp:1496] Warning: WARNING: destroy_process_group() was not called before program exit, which can leak resources. For more info, please see https://pytorch.org/docs/stable/distributed.html#shutdown (function operator())
+W0625 20:38:56.116000 1680894 site-packages/torch/distributed/elastic/multiprocessing/api.py:897] Sending process 1681409 closing signal SIGTERM
+E0625 20:38:56.331000 1680894 site-packages/torch/distributed/elastic/multiprocessing/api.py:869] failed (exitcode: 1) local_rank: 0 (pid: 1681408) of binary: /users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/bin/python
+Traceback (most recent call last):
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/bin/accelerate", line 6, in <module>
+    sys.exit(main())
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/accelerate/commands/accelerate_cli.py", line 48, in main
+    args.func(args)
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/accelerate/commands/launch.py", line 1182, in launch_command
+    deepspeed_launcher(args)
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/accelerate/commands/launch.py", line 861, in deepspeed_launcher
+    distrib_run.run(args)
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/torch/distributed/run.py", line 909, in run
+    elastic_launch(
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/torch/distributed/launcher/api.py", line 138, in __call__
+    return launch_agent(self._config, self._entrypoint, list(args))
+  File "/users/staff/dmi-dmi/xu0005/miniconda3/envs/d1/lib/python3.10/site-packages/torch/distributed/launcher/api.py", line 269, in launch_agent
+    raise ChildFailedError(
+torch.distributed.elastic.multiprocessing.errors.ChildFailedError: 
+============================================================
+sdpo_traj_train.py FAILED
+------------------------------------------------------------
+Failures:
+  <NO_OTHER_FAILURES>
+------------------------------------------------------------
+Root Cause (first observed failure):
+[0]:
+  time      : 2026-06-25_20:38:56
+  host      : dmi-wheatstone-jr.dmi.unibas.ch
+  rank      : 0 (local_rank: 0)
+  exitcode  : 1 (pid: 1681408)
+  error_file: <N/A>
+  traceback : To enable traceback see: https://pytorch.org/docs/stable/elastic/errors.html
+============================================================
