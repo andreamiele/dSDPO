@@ -5,22 +5,14 @@
 # see eval/math500.py).
 #
 # Checkpoint lives on a different machine than this eval was authored on -- run this script FROM
-# THAT MACHINE (or after syncing CKPT_BASE there). Checkpoint numbers are auto-discovered from
-# whatever checkpoint-* subdirs save_total_limit actually kept, instead of hardcoding 2000/3736
-# like the gsm8k version (the math run's save schedule/step count may differ).
+# THAT MACHINE (or after syncing CKPT_BASE there).
 
 set -e
 
 CKPT_BASE=/users/staff/dmi-dmi/xu0005/dSDPO/diffu-grpo/checkpoints/sdpo_traj_math_fastdllm_2gpu_20260624_122025
 THRESHOLDS=(0.6 0.7 0.8 0.9 0.95 0.99)
+CKPTS=(2000 3500)
 PORT=29413
-
-CKPTS=($(ls -d "${CKPT_BASE}"/checkpoint-* 2>/dev/null | xargs -n1 basename | sed 's/checkpoint-//' | sort -n))
-if [ ${#CKPTS[@]} -eq 0 ]; then
-  echo "No checkpoint-* subdirs found under ${CKPT_BASE}" >&2
-  exit 1
-fi
-echo "Found checkpoints: ${CKPTS[*]}"
 
 for ckpt in "${CKPTS[@]}"; do
   for thr in "${THRESHOLDS[@]}"; do
