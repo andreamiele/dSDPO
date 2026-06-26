@@ -63,7 +63,8 @@ save_total_limit: 6
 # Diffusion-specific -- L=256
 max_completion_length: 256
 max_prompt_length: 200
-block_length: 32           # -> 256/32 = 8 blocks (vs 4 at L=128)
+# block_length: 32           # -> 256/32 = 8 blocks (vs 4 at L=128)
+block_length: 64
 diffusion_steps: 256       # IGNORED under fast_dllm (rollout step-count is data-dependent; the SD
                            # loss derives steps_per_block from the actual trajectory T). Set for consistency.
 generation_batch_size: 8

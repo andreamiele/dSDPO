@@ -103,6 +103,17 @@ class SDPOTrajConfig(DiffuGRPOConfig):
             "formula's literal inner set)."
         },
     )
+    sdpo_donor_min_correctness: float = field(
+        default=0.0,
+        metadata={
+            "help": "Minimum correctness score (post per-task reward, e.g. sudoku's "
+            "correct_cells/empty_cells) a sibling must reach to be eligible as the donor. Default "
+            "0.0 reproduces prior behaviour (any positive score qualifies). For partial-credit "
+            "tasks (sudoku/countdown), raise this (e.g. 0.7-0.8) so the donor is 'largely correct' "
+            "rather than an arbitrary correct-on-one-cell sibling. If no sibling in a group clears "
+            "the threshold, that group gets no donor (same as having no correct sibling at all)."
+        },
+    )
     sd_train_threshold: float = field(
         default=0.9,
         metadata={"help": "fast_dllm rollout confidence threshold (ignored for other remaskings)."},
@@ -215,6 +226,7 @@ def main(config: SDPOTrajConfig, model_config: ModelConfig):
         sdpo_max_feedback_tokens=config.sdpo_max_feedback_tokens,
         sdpo_dont_reprompt_on_self_success=config.sdpo_dont_reprompt_on_self_success,
         sdpo_position_set=config.sdpo_position_set,
+        sdpo_donor_min_correctness=config.sdpo_donor_min_correctness,
         sd_train_threshold=config.sd_train_threshold,
     )
 

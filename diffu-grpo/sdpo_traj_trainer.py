@@ -112,6 +112,7 @@ class SDPOTrajectoryTrainer(GRPOTrainer):
         sdpo_max_feedback_tokens: int = 256,
         sdpo_dont_reprompt_on_self_success: bool = True,
         sdpo_position_set: str = "masked",
+        sdpo_donor_min_correctness: float = 0.0,
         sd_train_threshold: float = 0.9,
     ):
         super().__init__(
@@ -142,6 +143,7 @@ class SDPOTrajectoryTrainer(GRPOTrainer):
                 f"sdpo_position_set must be 'masked' or 'unmasked', got {sdpo_position_set!r}"
             )
         self.sdpo_position_set = sdpo_position_set
+        self.sdpo_donor_min_correctness = sdpo_donor_min_correctness
         self.sd_train_threshold = sd_train_threshold
 
     # ------------------------------------------------------------------
@@ -516,9 +518,17 @@ class SDPOTrajectoryTrainer(GRPOTrainer):
             correct_local = is_correct[sl].nonzero(as_tuple=True)[0]     # indices within group
             if correct_local.numel() == 0:
                 continue  # no correct sibling -> no donor for this group
-            # SDPO donor = the BEST correct sibling: among the correct rollouts, the one with the
-            # highest COMPOSITE reward (correctness + format/int/xml/...), so the feedback f is the
-            # cleanest, best-formatted exemplar rather than an arbitrary correct one.
+            # For partial-credit tasks (sudoku/countdown), require the donor to be "largely
+            # correct" rather than merely correctness_rewards > 0 (e.g. solving 1/16 sudoku cells).
+            # Default threshold 0.0 keeps binary-reward tasks (gsm8k/math) unaffected, since their
+            # only positive value already clears any threshold > 0.
+            above_threshold = correctness_rewards[sl][correct_local] >= self.sdpo_donor_min_correctness
+            if not above_threshold.any():
+                continue  # no sibling clears the min-correctness bar -> no donor for this group
+            correct_local = correct_local[above_threshold]
+            # SDPO donor = the BEST eligible sibling: among those above the threshold, the one with
+            # the highest COMPOSITE reward (correctness + format/int/xml/...), so the feedback f is
+            # the cleanest, best-formatted exemplar rather than an arbitrary correct one.
             cand_composite = composite_rewards[sl][correct_local]
             donor_idx = base + correct_local[torch.argmax(cand_composite)].item()
             donor_text = completions_text[donor_idx]

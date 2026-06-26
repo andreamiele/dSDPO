@@ -361,7 +361,7 @@ def extract_setup_name(filename):
 
 
 def aggregate_results(directory="."):
-    """Aggregate results from all JSON files and save detailed results."""
+    """Aggregate results from all JSON files in this directory (non-recursive)."""
     # Find all JSON files matching the pattern
     json_files = glob.glob(os.path.join(directory, "*_generations.json"))
 
@@ -437,6 +437,15 @@ def aggregate_results(directory="."):
     print("=" * 80)
 
 
+def aggregate_results_recursive(root_directory="."):
+    """Walk every subfolder under root_directory and print accuracy for each
+    folder that contains *_generations.json files."""
+    for dirpath, _, filenames in os.walk(root_directory):
+        if any(filename.endswith("_generations.json") for filename in filenames):
+            print(f"\n### {dirpath} ###")
+            aggregate_results(directory=dirpath)
+
+
 if __name__ == "__main__":
     # aggregate_results(directory="eval_baselines")
-    aggregate_results(directory="eval_results/sd_gsm8k_test")
+    aggregate_results_recursive(root_directory="eval_results/fastdllm/sdpoGSM8KL256BL64_ckpt2000")
