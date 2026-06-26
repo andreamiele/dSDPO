@@ -65,8 +65,8 @@ gradient_checkpointing_kwargs:
 
 resume_from_checkpoint: false
 
-run_name: sdpo_traj_sudoku_fastdllm_L256_2gpu
-output_dir: checkpoints/sdpo_traj_sudoku_fastdllm_L256_2gpu
+run_name: sdpo_traj_sudoku_fastdllm_L256_BL64
+output_dir: checkpoints/sdpo_traj_sudoku_fastdllm_L256_BL64
 
 save_steps: 500
 save_strategy: steps
@@ -75,7 +75,8 @@ save_total_limit: 6
 # Diffusion-specific -- L=256
 max_completion_length: 256
 max_prompt_length: 256     # bumped from the gsm8k/math 200 -- sudoku prompt measures ~216 tokens
-block_length: 32           # -> 256/32 = 8 blocks (vs 4 at L=128)
+# block_length: 32           # -> 256/32 = 8 blocks (vs 4 at L=128)
+block_length: 64
 diffusion_steps: 256       # IGNORED under fast_dllm (rollout step-count is data-dependent; the SD
                            # loss derives steps_per_block from the actual trajectory T). Set for consistency.
 generation_batch_size: 8
