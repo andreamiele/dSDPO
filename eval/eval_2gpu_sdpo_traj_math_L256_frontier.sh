@@ -9,7 +9,7 @@
 
 set -e
 
-CKPT_BASE=/users/staff/dmi-dmi/xu0005/dSDPO/diffu-grpo/checkpoints/sdpo_traj_math_fastdllm_2gpu_20260624_122025
+CKPT_BASE=/users/staff/dmi-dmi/xu0005/dSDPO/diffu-grpo/checkpoints/sdpo_traj_math_fastdllm_2gpu_20260626_161717
 THRESHOLDS=(0.6 0.7 0.8 0.9 0.95 0.99)
 CKPTS=(2000 3500)
 PORT=29413
