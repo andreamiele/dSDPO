@@ -21,7 +21,7 @@ for ckpt in "${CKPTS[@]}"; do
     OUT="eval_results/fastdllm/sdpoGSM8KreinforceL256_ckpt${ckpt}/thr${thr}"
     mkdir -p "$OUT"
     echo "================ SDPO-traj (L256-trained) ckpt-${ckpt} | thr=${thr} | L=256 ================"
-    CUDA_VISIBLE_DEVICES=0,1 torchrun \
+    CUDA_VISIBLE_DEVICES=6,7 torchrun \
       --nproc_per_node 2 \
       --master_port $PORT \
       eval.py \
