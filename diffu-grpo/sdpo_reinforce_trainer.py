@@ -387,6 +387,8 @@ class DiffusionSDPOReinforceTrainer(GRPOTrainer):
                     all_traj_states.append(traj_states)
                     all_commit_steps.append(c_steps)
                     all_block_of_step.append(blk_of_step)
+                    del batch_prompt_ids
+                    torch.cuda.empty_cache()
 
         prompt_completion_ids = torch.cat(all_final_ids, dim=0)
         trajectory_states = torch.cat(all_traj_states, dim=1)   # [T+1, bs, seq_len]
