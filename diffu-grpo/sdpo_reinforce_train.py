@@ -8,11 +8,11 @@ Two-term loss:
               Disabled when reinforce_lambda=0.0 (pure SDPO ablation).
 
 Usage:
-    accelerate launch --config_file accelerate_2gpu.yaml sdpo_reinforce_train.py \\
-        --config slurm_scripts/sdpo_reinforce_gsm8k_fastdllm_L256.yaml \\
-        --model_path GSAI-ML/LLaDA-8B-Instruct \\
-        --dataset gsm8k \\
-        --run_name sdpo_reinforce_gsm8k_L256 \\
+    accelerate launch --config_file accelerate_2gpu.yaml sdpo_reinforce_train.py \
+        --config slurm_scripts/sdpo_reinforce_gsm8k_fastdllm_L256.yaml \
+        --model_path GSAI-ML/LLaDA-8B-Instruct \
+        --dataset gsm8k \
+        --run_name sdpo_reinforce_gsm8k_L256 \
         --output_dir checkpoints/sdpo_reinforce_gsm8k_L256
 """
 

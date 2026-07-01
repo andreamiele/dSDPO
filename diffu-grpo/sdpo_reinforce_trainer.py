@@ -1,33 +1,49 @@
 """
-DiffusionSDPOReinforceTrainer: dLLM-trajectory SDPO for Masked Diffusion LMs.
+DiffusionSDPOReinforceTrainer: donor-distillation SDPO + trajectory REINFORCE
+for Masked Diffusion LMs.
 
-Implements  L^{dLLM-trajectory}_{SDPO}  (SDPO_formulations.pdf, p.1):
+Combines two complementary losses:
 
-    E_{y^{0:T} ~ sg[p_theta]} [ sum_t  sum_{l in M_t/U_t}
-        KL( p_theta(. | x, y^t)_l  ||  sg[ p_theta(. | x, y^t, f)_l ] ) ]
+─── 1. SDPO loss  (_sdpo_loss) ──────────────────────────────────────────────
+For each GRPO group that contains at least one correct ("donor") rollout:
 
-Contrast with the *self*-trajectory variant (self_distill_trainer.py): there the
-teacher is the rollout's OWN cached commitment softmax at position l's unmasking
-time (no feedback, cached for free during rollout). Here the teacher is the SAME
-policy re-forwarded on the SAME noisy state y^t but additionally conditioned on
-feedback f -- so the teacher is genuinely better-informed than the student and can
-inject information the rollout did not have, targeting the performance CEILING
-rather than inference speed (research question R3 vs R2 in SDPO_formulations.pdf).
+    Student : p_θ( · | x, mask(y^0_d, M) )   — WITH gradient
+    Teacher : sg[ p_θ( · | x, y^0_d ) ]       — NO gradient, clean sequence
 
-Feedback f (SDPO "without rich environment feedback", arXiv:2601.20802, Table 2):
-    f = a CORRECT sibling rollout from the same GRPO group. The teacher prompt is
-    the original question augmented with the correct sibling's solution; the teacher
-    then re-evaluates the (failed) rollout's trajectory states under that context.
-    No separate teacher model/checkpoint -- just one extra forward of p_theta on a
-    feedback-augmented input.
+    per-donor KL = mean_{l ∈ M} KL( student_l || teacher_l )
 
-Cost / memory:
-    * Student forward (1, WITH grad) on y^t                  -> GRPO-equivalent grad memory.
-    * Teacher forward (per group, NO grad) on [f, y^t]       -> cheap, stop-gradient target.
-    NFE per inner step = 2 * T_tilde (matches SDPO_formulations.pdf NFE table).
+    group_loss = Σ_d [ V(y^0_d) · kl_d ] / Σ_d V(y^0_d)
+               (V = donor reward; binary tasks → unweighted mean over donors)
 
-Monte Carlo (MC) variant: sample one diffusion step t per rollout, one student forward
-on trajectory_states[t], matching wd1 / GRPO NFE.
+    total_sdpo = mean over groups
+
+Teacher is the *same* policy forwarded on the *clean* donor completion y^0 (no
+noisy state, no external feedback prompt). This is a denoising self-distillation:
+the unmasked policy is a better-informed version of the masked student and acts
+as a free soft label target.
+
+─── 2. REINFORCE loss  (_reinforce_loss, active when reinforce_lambda > 0) ──
+For every *failed* rollout b in groups that have at least one success:
+
+    advantage_b = reward_b - group_mean_reward          (strictly ≤ 0)
+    t ~ U[0, T)
+    actions     = tokens committed exactly at step t in rollout b's trajectory
+    loss_b      = -advantage_b · mean_{l ∈ actions} log π_θ(y^0_l | x, y^t_b)
+
+    total_rf = reinforce_lambda · mean_b[ loss_b ]
+
+Since advantage_b < 0, minimising loss_b *decreases* log-prob of the actions
+taken in failed trajectories. Groups where every rollout failed produce zero
+gradient (no anchor baseline).
+
+─── Combined objective ───────────────────────────────────────────────────────
+    L = L_SDPO + L_REINFORCE
+
+Cost / memory (MC variant, sd_use_mc=True):
+    * 1 student forward WITH grad  per donor         (grad memory ≈ GRPO)
+    * 1 teacher forward  NO  grad  per donor         (cheap)
+    * 1 student forward WITH grad  per failed rollout (same as above)
+    NFE per inner step ≈ 2 · |donors| + |failed|
 """
 
 import numpy as np
