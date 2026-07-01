@@ -90,6 +90,13 @@ class SDPOTrajectoryTrainer(GRPOTrainer):
             position still masked at y^t -- dense, Eric's suggestion) or 'unmasked' (U_t: only the
             positions committed at this exact step -- the literal formula's inner set).
         sd_train_threshold (float): fast_dllm rollout confidence threshold (ignored otherwise).
+        sdpo_donor_min_correctness_start (float): donor-eligibility threshold at global_step 0
+            (default 0.0, i.e. any positive score qualifies early on).
+        sdpo_donor_min_correctness_warmup_steps (int): number of optimizer steps over which the
+            threshold linearly ramps from `_start` up to `sdpo_donor_min_correctness` (default 0 =
+            no annealing, threshold fixed at `sdpo_donor_min_correctness` from the start). Useful
+            for partial-credit tasks (sudoku/countdown) where a high static threshold has no donor
+            early in training, starving SD training entirely.
     """
 
     def __init__(
@@ -113,6 +120,8 @@ class SDPOTrajectoryTrainer(GRPOTrainer):
         sdpo_dont_reprompt_on_self_success: bool = True,
         sdpo_position_set: str = "masked",
         sdpo_donor_min_correctness: float = 0.0,
+        sdpo_donor_min_correctness_start: float = 0.0,
+        sdpo_donor_min_correctness_warmup_steps: int = 0,
         sd_train_threshold: float = 0.9,
     ):
         super().__init__(
@@ -144,7 +153,24 @@ class SDPOTrajectoryTrainer(GRPOTrainer):
             )
         self.sdpo_position_set = sdpo_position_set
         self.sdpo_donor_min_correctness = sdpo_donor_min_correctness
+        self.sdpo_donor_min_correctness_start = sdpo_donor_min_correctness_start
+        self.sdpo_donor_min_correctness_warmup_steps = sdpo_donor_min_correctness_warmup_steps
         self.sd_train_threshold = sd_train_threshold
+
+    def _current_donor_min_correctness(self) -> float:
+        """Linearly anneal the donor-eligibility threshold from `_start` up to the configured
+        `sdpo_donor_min_correctness` over `_warmup_steps` optimizer steps. Early in training a
+        partial-credit policy (sudoku/countdown) rarely clears a high static threshold, so no
+        sibling qualifies as donor and SD training never starts; ramping the bar up lets donors
+        exist from step 0 while still converging to the intended "largely correct" bar later.
+        warmup_steps <= 0 reproduces the prior fixed-threshold behaviour.
+        """
+        if self.sdpo_donor_min_correctness_warmup_steps <= 0:
+            return self.sdpo_donor_min_correctness
+        progress = min(1.0, self.state.global_step / self.sdpo_donor_min_correctness_warmup_steps)
+        return self.sdpo_donor_min_correctness_start + progress * (
+            self.sdpo_donor_min_correctness - self.sdpo_donor_min_correctness_start
+        )
 
     # ------------------------------------------------------------------
     # Diffusion-specific generation helpers (same as self_distill_trainer)
@@ -512,6 +538,7 @@ class SDPOTrajectoryTrainer(GRPOTrainer):
 
         teacher_prompt_ids_per_group = [None] * num_groups
         group_has_donor = torch.zeros(num_groups, dtype=torch.bool, device=device)
+        donor_min_correctness = self._current_donor_min_correctness()
         for g in range(num_groups):
             base = g * self.num_generations
             sl = slice(base, base + self.num_generations)
@@ -522,7 +549,7 @@ class SDPOTrajectoryTrainer(GRPOTrainer):
             # correct" rather than merely correctness_rewards > 0 (e.g. solving 1/16 sudoku cells).
             # Default threshold 0.0 keeps binary-reward tasks (gsm8k/math) unaffected, since their
             # only positive value already clears any threshold > 0.
-            above_threshold = correctness_rewards[sl][correct_local] >= self.sdpo_donor_min_correctness
+            above_threshold = correctness_rewards[sl][correct_local] >= donor_min_correctness
             if not above_threshold.any():
                 continue  # no sibling clears the min-correctness bar -> no donor for this group
             correct_local = correct_local[above_threshold]
@@ -548,6 +575,7 @@ class SDPOTrajectoryTrainer(GRPOTrainer):
             group_has_donor.float().mean().item() if num_groups else 0.0
         )
         self._metrics[mode].setdefault("sdpo_failed_frac", []).append(is_failed.float().mean().item())
+        self._metrics[mode].setdefault("sdpo_donor_min_correctness", []).append(donor_min_correctness)
         for i, reward_func in enumerate(self.reward_funcs):
             fname = (
                 reward_func.config._name_or_path.split("/")[-1]

@@ -97,3 +97,6 @@ sdpo_max_feedback_tokens: 256            # donor solution can be up to a full L=
 sdpo_dont_reprompt_on_self_success: true
 sdpo_position_set: masked
 sdpo_donor_min_correctness: 0.75         # donor must solve >=75% of empty cells, not just any correct cell
+sdpo_donor_min_correctness_start: 0.0    # anneal from here at step 0...
+sdpo_donor_min_correctness_warmup_steps: 2000  # ...up to 0.75 over the first 200 steps, so early
+                                          # rollouts (which rarely solve much) still produce donors

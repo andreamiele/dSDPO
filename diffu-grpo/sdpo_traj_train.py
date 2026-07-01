@@ -114,6 +114,25 @@ class SDPOTrajConfig(DiffuGRPOConfig):
             "the threshold, that group gets no donor (same as having no correct sibling at all)."
         },
     )
+    sdpo_donor_min_correctness_start: float = field(
+        default=0.0,
+        metadata={
+            "help": "Donor-eligibility threshold at global_step 0 when annealing is enabled "
+            "(see sdpo_donor_min_correctness_warmup_steps). Default 0.0."
+        },
+    )
+    sdpo_donor_min_correctness_warmup_steps: int = field(
+        default=0,
+        metadata={
+            "help": "Linearly ramp the donor-eligibility threshold from "
+            "sdpo_donor_min_correctness_start up to sdpo_donor_min_correctness over this many "
+            "optimizer steps. Default 0 disables annealing (threshold fixed at "
+            "sdpo_donor_min_correctness from the start). For partial-credit tasks (sudoku/"
+            "countdown), a high static threshold can have zero eligible donors early in training "
+            "(the policy hasn't learned to solve much yet), starving SD training entirely; "
+            "annealing lets donors exist from step 0 while still converging to the intended bar."
+        },
+    )
     sd_train_threshold: float = field(
         default=0.9,
         metadata={"help": "fast_dllm rollout confidence threshold (ignored for other remaskings)."},
@@ -227,6 +246,8 @@ def main(config: SDPOTrajConfig, model_config: ModelConfig):
         sdpo_dont_reprompt_on_self_success=config.sdpo_dont_reprompt_on_self_success,
         sdpo_position_set=config.sdpo_position_set,
         sdpo_donor_min_correctness=config.sdpo_donor_min_correctness,
+        sdpo_donor_min_correctness_start=config.sdpo_donor_min_correctness_start,
+        sdpo_donor_min_correctness_warmup_steps=config.sdpo_donor_min_correctness_warmup_steps,
         sd_train_threshold=config.sd_train_threshold,
     )
 

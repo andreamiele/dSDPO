@@ -101,4 +101,7 @@ sdpo_max_feedback_tokens: 128            # bound donor solution length (<= compl
 sdpo_dont_reprompt_on_self_success: true # only FAILED rollouts are distilled (SDPO behaviour)
 sdpo_position_set: masked                # M_t: distill every position still masked at y^t (dense)
 sdpo_donor_min_correctness: 0.75         # donor must solve >=75% of empty cells, not just any correct cell
+sdpo_donor_min_correctness_start: 0.0    # anneal from here at step 0...
+sdpo_donor_min_correctness_warmup_steps: 200  # ...up to 0.75 over the first 200 steps, so early
+                                          # rollouts (which rarely solve much) still produce donors
 # sdpo_feedback_template: uses DEFAULT_FEEDBACK_TEMPLATE (SDPO Table 2, no-rich-feedback reduction)
