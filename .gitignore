@@ -53,3 +53,6 @@ diffu-grpo/logs/
 
 # log pdfs
 log_pdfs/
+
+# log files
+diffu-grpo/*.log
