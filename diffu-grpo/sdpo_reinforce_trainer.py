@@ -199,110 +199,109 @@ class DiffusionSDPOReinforceTrainer(GRPOTrainer):
             block_of_step:     [T]  block index active at each denoising step (data-dependent
                                for fast_dllm; equals step//steps_per_block for fixed-step).
         """
-        with torch.amp.autocast('cuda', enabled=True):
-            bs = prompt.shape[0]
-            dtype = model.dtype
-            prompt_len = prompt.shape[1]
-            seq_len = prompt_len + gen_length
-            device = model.device
+        bs = prompt.shape[0]
+        dtype = model.dtype
+        prompt_len = prompt.shape[1]
+        seq_len = prompt_len + gen_length
+        device = model.device
 
-            x = torch.full((bs, seq_len), mask_id, dtype=torch.long, device=device)
-            x[:, :prompt_len] = prompt.clone()
+        x = torch.full((bs, seq_len), mask_id, dtype=torch.long, device=device)
+        x[:, :prompt_len] = prompt.clone()
 
-            assert gen_length % block_length == 0
-            num_blocks = gen_length // block_length
-            steps_per_block = max(1, steps // num_blocks)
+        assert gen_length % block_length == 0
+        num_blocks = gen_length // block_length
+        steps_per_block = max(1, steps // num_blocks)
 
-            trajectory_states = [x.clone()]
-            commit_steps = torch.full((bs, gen_length), -1, dtype=torch.long, device=device)
+        trajectory_states = [x.clone()]
+        commit_steps = torch.full((bs, gen_length), -1, dtype=torch.long, device=device)
 
-            global_step = 0
-            block_of_step = []
+        global_step = 0
+        block_of_step = []
 
-            for num_block in range(num_blocks):
-                start_idx = prompt_len + num_block * block_length
-                end_idx = prompt_len + (num_block + 1) * block_length
+        for num_block in range(num_blocks):
+            start_idx = prompt_len + num_block * block_length
+            end_idx = prompt_len + (num_block + 1) * block_length
 
-                block_mask_index = x[:, start_idx:end_idx] == mask_id
-                if remasking == "fast_dllm":
-                    num_transfer_tokens = None
-                    max_block_steps = block_length
-                else:
-                    num_transfer_tokens = self.get_num_transfer_tokens(block_mask_index, steps_per_block)
-                    max_block_steps = steps_per_block
+            block_mask_index = x[:, start_idx:end_idx] == mask_id
+            if remasking == "fast_dllm":
+                num_transfer_tokens = None
+                max_block_steps = block_length
+            else:
+                num_transfer_tokens = self.get_num_transfer_tokens(block_mask_index, steps_per_block)
+                max_block_steps = steps_per_block
 
-                for i in range(max_block_steps):
-                    torch.cuda.empty_cache()
-                    mask_index = x == mask_id
+            for i in range(max_block_steps):
+                mask_index = x == mask_id
 
-                    with torch.amp.autocast('cuda', enabled=self.args.fp16):
-                        if cfg_scale > 0.0:
-                            prompt_position = torch.arange(seq_len, device=device) < prompt_len
-                            un_x = x.clone()
-                            un_x[:, prompt_position] = mask_id
-                            x_ = torch.cat([x, un_x], dim=0)
-                            logits = model(x_).logits
-                            logits, un_logits = torch.chunk(logits, 2, dim=0)
-                            logits = un_logits + (cfg_scale + 1) * (logits - un_logits)
-                        else:
-                            logits = model(x).logits
+                with torch.amp.autocast('cuda', enabled=self.args.fp16):
+                    if cfg_scale > 0.0:
+                        prompt_position = torch.arange(seq_len, device=device) < prompt_len
+                        un_x = x.clone()
+                        un_x[:, prompt_position] = mask_id
+                        x_ = torch.cat([x, un_x], dim=0)
+                        logits = model(x_).logits
+                        logits, un_logits = torch.chunk(logits, 2, dim=0)
+                        logits = un_logits + (cfg_scale + 1) * (logits - un_logits)
+                    else:
+                        logits = model(x).logits
 
-                        logits_with_noise = self.add_gumbel_noise(
-                            logits, temperature=temperature, dtype=dtype
-                        )
-                        x0 = torch.argmax(logits_with_noise, dim=-1)
-                        del logits_with_noise
+                    logits_with_noise = self.add_gumbel_noise(
+                        logits, temperature=temperature, dtype=dtype
+                    )
+                    x0 = torch.argmax(logits_with_noise, dim=-1)
+                    del logits_with_noise
 
-                        if remasking in ("low_confidence", "fast_dllm"):
-                            p = F.softmax(logits.to(dtype), dim=-1)
-                            x0_p = torch.gather(p, dim=-1, index=x0.unsqueeze(-1)).squeeze(-1)
-                        elif remasking == "random":
-                            x0_p = torch.rand(x0.shape, device=device)
-                        else:
-                            raise NotImplementedError(remasking)
+                    if remasking in ("low_confidence", "fast_dllm"):
+                        p = F.softmax(logits.to(dtype), dim=-1)
+                        x0_p = torch.gather(p, dim=-1, index=x0.unsqueeze(-1)).squeeze(-1)
+                    elif remasking == "random":
+                        x0_p = torch.rand(x0.shape, device=device)
+                    else:
+                        raise NotImplementedError(remasking)
 
-                        x0_p[:, end_idx:] = -np.inf
-                        x0 = torch.where(mask_index, x0, x)
-                        confidence = torch.where(
-                            mask_index, x0_p, torch.full_like(x0_p, -np.inf)
-                        )
+                    x0_p[:, end_idx:] = -np.inf
+                    x0 = torch.where(mask_index, x0, x)
+                    confidence = torch.where(
+                        mask_index, x0_p, torch.full_like(x0_p, -np.inf)
+                    )
 
-                        transfer_index = torch.zeros_like(x0, dtype=torch.bool)
-                        if remasking == "fast_dllm":
-                            for j in range(bs):
-                                conf_j = confidence[j]
-                                above = conf_j > threshold
-                                if above.any():
-                                    transfer_index[j] = above
-                                elif torch.isfinite(conf_j).any():
-                                    transfer_index[j, torch.argmax(conf_j)] = True
-                        else:
-                            for j in range(bs):
-                                num_tokens = num_transfer_tokens[j, i].item()
-                                if num_tokens > 0:
-                                    _, sel = torch.topk(confidence[j], k=num_tokens)
-                                    transfer_index[j, sel] = True
+                    transfer_index = torch.zeros_like(x0, dtype=torch.bool)
+                    if remasking == "fast_dllm":
+                        for j in range(bs):
+                            conf_j = confidence[j]
+                            above = conf_j > threshold
+                            if above.any():
+                                transfer_index[j] = above
+                            elif torch.isfinite(conf_j).any():
+                                transfer_index[j, torch.argmax(conf_j)] = True
+                    else:
+                        for j in range(bs):
+                            num_tokens = num_transfer_tokens[j, i].item()
+                            if num_tokens > 0:
+                                _, sel = torch.topk(confidence[j], k=num_tokens)
+                                transfer_index[j, sel] = True
 
-                        # Record the commit step for completion positions committed NOW.
-                        completion_transfer = transfer_index[:, prompt_len:]  # [bs, gen_len]
-                        for b in range(bs):
-                            pos = completion_transfer[b].nonzero(as_tuple=True)[0]
-                            if len(pos) > 0:
-                                commit_steps[b, pos] = global_step
+                    # Record the commit step for completion positions committed NOW.
+                    completion_transfer = transfer_index[:, prompt_len:]  # [bs, gen_len]
+                    for b in range(bs):
+                        pos = completion_transfer[b].nonzero(as_tuple=True)[0]
+                        if len(pos) > 0:
+                            commit_steps[b, pos] = global_step
 
-                        x[transfer_index] = x0[transfer_index]
-                        del x0, confidence, transfer_index
+                    x[transfer_index] = x0[transfer_index]
+                    del x0, confidence, transfer_index
 
-                    trajectory_states.append(x.clone())
-                    block_of_step.append(num_block)
-                    global_step += 1
+                trajectory_states.append(x.clone())
+                block_of_step.append(num_block)
+                global_step += 1
 
-                    if remasking == "fast_dllm" and not (x[:, start_idx:end_idx] == mask_id).any():
-                        break
+                if remasking == "fast_dllm" and not (x[:, start_idx:end_idx] == mask_id).any():
+                    break
 
-            trajectory_states = torch.stack(trajectory_states, dim=0)
-            block_of_step = torch.tensor(block_of_step, dtype=torch.long, device=device)
-            return x, trajectory_states, commit_steps, block_of_step
+        trajectory_states = torch.stack(trajectory_states, dim=0)
+        block_of_step = torch.tensor(block_of_step, dtype=torch.long, device=device)
+        torch.cuda.empty_cache()
+        return x, trajectory_states, commit_steps, block_of_step
 
     # ------------------------------------------------------------------
     # Build the feedback-augmented teacher prompt ids for one group.
@@ -372,8 +371,6 @@ class DiffusionSDPOReinforceTrainer(GRPOTrainer):
                     all_traj_states.append(traj_states)
                     all_commit_steps.append(c_steps)
                     all_block_of_step.append(blk_of_step)
-                    del batch_prompt_ids
-                    torch.cuda.empty_cache()
 
         prompt_completion_ids = torch.cat(all_final_ids, dim=0)
         trajectory_states = torch.cat(all_traj_states, dim=1)   # [T+1, bs, seq_len]

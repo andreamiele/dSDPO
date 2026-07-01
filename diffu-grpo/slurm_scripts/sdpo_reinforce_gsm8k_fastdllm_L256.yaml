@@ -1,0 +1,99 @@
+# DiffusionSDPOReinforceTrainer — GSM8K, fast_dllm, L=256
+#
+# Two-term loss:
+#   SDPO  : KL(student(prompt+masked_donor) || sg[teacher(prompt+donor_y0)])
+#            on correct "donor" rollouts in each GRPO group.
+#   REINFORCE: -advantage * log π(token | y^t) on failed rollouts with negative advantage.
+#              Set reinforce_lambda: 0.0 to run pure SDPO (ablation).
+#
+# Hyperparameters identical to sdpo_traj_fastdllm_L256.yaml (run 186705/186720)
+# EXCEPT: sdpo_traj-specific knobs replaced by the reinforce counterparts.
+
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# DiffuGRPOConfig / TrainingArguments
+dataset: gsm8k
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+num_generations: 4
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sdpo_reinforce_gsm8k_fastdllm_L256
+output_dir: checkpoints/sdpo_reinforce_gsm8k_fastdllm_L256
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 6
+
+# Diffusion-specific — L=256 (identical to sdpo_traj_fastdllm_L256)
+max_completion_length: 256
+max_prompt_length: 200
+block_length: 64
+diffusion_steps: 256       # inert under fast_dllm; kept for record-keeping
+generation_batch_size: 8
+remasking: fast_dllm
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.04                 # inert (compute_loss is pure SDPO+REINFORCE; no ref-KL)
+epsilon: 0.5
+num_iterations: 4
+
+# --- DiffusionSDPOReinforceTrainer-specific ---
+
+# Distillation objective
+sd_use_mc: true            # MC step sampling (one t per rollout); False = sum over all T (ablation)
+sd_divergence: jsd         # 'kl' (reverse-KL) or 'jsd' (symmetric, bounded)
+sd_jsd_beta: 0.5           # JSD mixing coefficient (0.5 = symmetric); ignored when sd_divergence=kl
+sdpo_lambda: 1.0           # scale on the SDPO KL loss
+
+# fast_dllm rollout confidence threshold (tokens committed when confidence > threshold)
+sd_train_threshold: 0.9
+
+# Donor eligibility (which correct rollouts qualify as teacher signal)
+# GSM8K reward is binary {0, 2}: any correct rollout (correctness_reward > 0) qualifies.
+# For partial-credit tasks (sudoku/countdown) raise sdpo_donor_min_correctness to ~0.7-0.8
+# and use warmup to avoid cold-start donor starvation.
+sdpo_donor_min_correctness: 0.0
+sdpo_donor_min_correctness_start: 0.0   # warmup start value (equals target → no annealing)
+sdpo_donor_min_correctness_warmup_steps: 0
+
+# REINFORCE on failed rollouts
+# Set to 0.0 to run pure SDPO (no negative RL term).
+# Start small (0.01-0.1); monitor reinforce_loss vs sdpo_loss scales in wandb.
+reinforce_lambda: 0.1
