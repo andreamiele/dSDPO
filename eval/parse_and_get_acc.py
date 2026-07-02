@@ -448,4 +448,4 @@ def aggregate_results_recursive(root_directory="."):
 
 if __name__ == "__main__":
     # aggregate_results(directory="eval_baselines")
-    aggregate_results_recursive(root_directory="eval_results/fastdllm/sdpoGSM8KL256BL64_ckpt2000")
+    aggregate_results_recursive(root_directory="eval_results/fastdllm/sdpoGSM8KreinforceL256_ckpt1500")

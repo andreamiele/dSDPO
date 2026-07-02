@@ -320,10 +320,6 @@ class DiffusionSDPOReinforceTrainer(GRPOTrainer):
         return x, trajectory_states, commit_steps, block_of_step
 
     # ------------------------------------------------------------------
-    # Build the feedback-augmented teacher prompt ids for one group.
-    # ------------------------------------------------------------------
-
-    # ------------------------------------------------------------------
     # Rollout + reward + donor selection
     # ------------------------------------------------------------------
 
