@@ -1,14 +1,11 @@
-# DiffusionSDPOReinforceTrainer — GSM8K, fast_dllm, L=256
+# DiffusionSDPOTrainer — GSM8K, fast_dllm, L=256
 #
-# Two-term loss:
-#   SDPO  : KL(student(prompt+masked_donor) || sg[teacher_i^loo])  for each masked position i,
+# SDPO loss: KL(student(prompt+masked_donor) || sg[teacher_i^loo])  for each masked position i,
 #            where teacher_i^loo = model(prompt + remask_i(donor_y0)) only remasks position i
 #            (LOO-final teacher) — on correct "donor" rollouts in each GRPO group.
-#   REINFORCE: -advantage * log π(token | y^t) on failed rollouts with negative advantage.
-#              Set reinforce_lambda: 0.0 to run pure SDPO (ablation).
 #
 # Hyperparameters identical to sdpo_traj_fastdllm_L256.yaml (run 186705/186720)
-# EXCEPT: sdpo_traj-specific knobs replaced by the reinforce counterparts.
+# EXCEPT: sdpo_traj-specific knobs replaced by the donor-distillation counterparts.
 
 # ModelConfig
 use_peft: true
@@ -72,11 +69,11 @@ generation_batch_size: 8   # must be >= per_device_train_batch_size (fast_dllm g
 remasking: fast_dllm
 random_masking: true
 p_mask_prompt: 0.15
-beta: 0.04                 # inert (compute_loss is pure SDPO+REINFORCE; no ref-KL)
+beta: 0.04                 # inert (compute_loss is pure SDPO; no ref-KL)
 epsilon: 0.5
 num_iterations: 4
 
-# --- DiffusionSDPOReinforceTrainer-specific ---
+# --- DiffusionSDPOTrainer-specific ---
 
 # Distillation objective
 sd_use_mc: true            # MC step sampling (one t per rollout); False = sum over all T (ablation)
@@ -100,8 +97,3 @@ sd_teacher_chunk_size: 64
 sdpo_donor_min_correctness: 0.0
 sdpo_donor_min_correctness_start: 0.0   # warmup start value (equals target → no annealing)
 sdpo_donor_min_correctness_warmup_steps: 0
-
-# REINFORCE on failed rollouts
-# Set to 0.0 to run pure SDPO (no negative RL term).
-# Start small (0.01-0.1); monitor reinforce_loss vs sdpo_loss scales in wandb.
-reinforce_lambda: 0

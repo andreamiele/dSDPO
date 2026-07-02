@@ -4,8 +4,8 @@ export LOGDIR=${LOGDIR:-checkpoints}
 mkdir -p $LOGDIR
 
 DATASET=${DATASET:-gsm8k}
-CONFIG=${CONFIG:-slurm_scripts/diff_sdpo_${DATASET}_fastdllm_L256.yaml}
-RUN_PREFIX=${RUN_PREFIX:-diff_sdpo_${DATASET}_fastdllm_2gpu}
+CONFIG=${CONFIG:-slurm_scripts/diffu_sdpo_${DATASET}_fastdllm_L256.yaml}
+RUN_PREFIX=${RUN_PREFIX:-diffu_sdpo_${DATASET}_fastdllm_2gpu}
 RUN_NAME=${RUN_PREFIX}_${SLURM_JOB_ID:-$(date +%Y%m%d_%H%M%S)}
 MODEL_PATH=GSAI-ML/LLaDA-8B-Instruct
 NUM_ITER=4

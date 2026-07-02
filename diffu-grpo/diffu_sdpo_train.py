@@ -1,20 +1,17 @@
 """
-Training script for DiffusionSDPOReinforceTrainer (dLLM-trajectory SDPO + REINFORCE).
+Training script for DiffusionSDPOTrainer (donor-distillation SDPO).
 
-Two-term loss:
-  SDPO      : KL(student(prompt+masked_donor) || sg[teacher_i^loo]) for each masked position i,
-              where teacher_i^loo = model(prompt + remask_i(donor_y0)) — LOO-final teacher —
-              on correct donor rollouts. No feedback re-prompting (simpler than sdpo_traj).
-  REINFORCE : -advantage * log π(token | y^t) on failed rollouts with negative advantage.
-              Disabled when reinforce_lambda=0.0 (pure SDPO ablation).
+SDPO loss: KL(student(prompt+masked_donor) || sg[teacher_i^loo]) for each masked position i,
+where teacher_i^loo = model(prompt + remask_i(donor_y0)) — LOO-final teacher — on correct
+donor rollouts. No feedback re-prompting (simpler than sdpo_traj).
 
 Usage:
     accelerate launch --config_file accelerate_2gpu.yaml diffu_sdpo_train.py \
-        --config slurm_scripts/sdpo_reinforce_gsm8k_fastdllm_L256.yaml \
+        --config slurm_scripts/diff_sdpo_gsm8k_fastdllm_L256.yaml \
         --model_path GSAI-ML/LLaDA-8B-Instruct \
         --dataset gsm8k \
-        --run_name sdpo_reinforce_gsm8k_L256 \
-        --output_dir checkpoints/sdpo_reinforce_gsm8k_L256
+        --run_name diff_sdpo_gsm8k_L256 \
+        --output_dir checkpoints/diff_sdpo_gsm8k_L256
 """
 
 import os
@@ -51,8 +48,8 @@ from data_utils import (
 
 
 @dataclass
-class SDPOReinforceConfig(DiffuGRPOConfig):
-    """Extends DiffuGRPOConfig with DiffusionSDPOReinforceTrainer args."""
+class SDPOConfig(DiffuGRPOConfig):
+    """Extends DiffuGRPOConfig with DiffusionSDPOTrainer args."""
 
     sd_use_mc: bool = field(
         default=True,
@@ -93,13 +90,6 @@ class SDPOReinforceConfig(DiffuGRPOConfig):
         default=0.9,
         metadata={"help": "fast_dllm rollout confidence threshold (ignored for other remaskings)."},
     )
-    reinforce_lambda: float = field(
-        default=0.0,
-        metadata={
-            "help": "Scale on the REINFORCE loss applied to failed rollouts. "
-            "0.0 disables the term (pure SDPO)."
-        },
-    )
     sd_teacher_chunk_size: int = field(
         default=0,
         metadata={
@@ -111,7 +101,7 @@ class SDPOReinforceConfig(DiffuGRPOConfig):
     )
 
 
-def main(config: SDPOReinforceConfig, model_config: ModelConfig):
+def main(config: SDPOConfig, model_config: ModelConfig):
     set_random_seed(config.seed)
 
     # --- Dataset & reward functions ---
@@ -191,7 +181,6 @@ def main(config: SDPOReinforceConfig, model_config: ModelConfig):
         sdpo_donor_min_correctness_start=config.sdpo_donor_min_correctness_start,
         sdpo_donor_min_correctness_warmup_steps=config.sdpo_donor_min_correctness_warmup_steps,
         sd_train_threshold=config.sd_train_threshold,
-        reinforce_lambda=config.reinforce_lambda,
         sd_teacher_chunk_size=config.sd_teacher_chunk_size,
     )
 
@@ -205,6 +194,6 @@ def main(config: SDPOReinforceConfig, model_config: ModelConfig):
 
 
 if __name__ == "__main__":
-    parser = TrlParser((SDPOReinforceConfig, ModelConfig))
+    parser = TrlParser((SDPOConfig, ModelConfig))
     config, model_config = parser.parse_args_and_config()
     main(config=config, model_config=model_config)

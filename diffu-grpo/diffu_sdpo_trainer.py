@@ -1,10 +1,7 @@
 """
-DiffusionSDPOReinforceTrainer: donor-distillation SDPO + trajectory REINFORCE
-for Masked Diffusion LMs.
+DiffusionSDPOTrainer: donor-distillation SDPO for Masked Diffusion LMs.
 
-Combines two complementary losses:
-
-─── 1. SDPO loss  (_sdpo_loss) ──────────────────────────────────────────────
+─── SDPO loss  (_sdpo_loss) ──────────────────────────────────────────────────
 For each GRPO group that contains at least one correct ("donor") rollout:
 
     Student : p_θ( · | x, mask(y^0_d, M) )        — WITH gradient
@@ -25,28 +22,10 @@ can just read an already-visible token off its own input: each teacher_i^loo is
 a genuine prediction of i from clean context, and acts as a free soft label
 target for the masked student.
 
-─── 2. REINFORCE loss  (_reinforce_loss, active when reinforce_lambda > 0) ──
-For every *failed* rollout b in groups that have at least one success:
-
-    advantage_b = reward_b - group_mean_reward          (strictly ≤ 0)
-    t ~ U[0, T)
-    actions     = tokens committed exactly at step t in rollout b's trajectory
-    loss_b      = -advantage_b · mean_{l ∈ actions} log π_θ(y^0_l | x, y^t_b)
-
-    total_rf = reinforce_lambda · mean_b[ loss_b ]
-
-Since advantage_b < 0, minimising loss_b *decreases* log-prob of the actions
-taken in failed trajectories. Groups where every rollout failed produce zero
-gradient (no anchor baseline).
-
-─── Combined objective ───────────────────────────────────────────────────────
-    L = L_SDPO + L_REINFORCE
-
 Cost / memory (MC variant, sd_use_mc=True):
     * 1 student forward  WITH grad  per donor                  (grad memory ≈ GRPO)
     * 1 teacher forward  NO  grad   per masked position |M_d|   (chunked via sd_teacher_chunk_size)
-    * 1 student forward  WITH grad  per failed rollout          (same as above)
-    NFE per inner step ≈ |donors| + Σ_d |M_d| + |failed|
+    NFE per inner step ≈ |donors| + Σ_d |M_d|
 """
 
 import numpy as np
@@ -114,7 +93,6 @@ class DiffusionSDPOTrainer(GRPOTrainer):
         sdpo_donor_min_correctness_start: float = 0.0,
         sdpo_donor_min_correctness_warmup_steps: int = 0,
         sd_train_threshold: float = 0.9,
-        reinforce_lambda: float = 0.0,
         sd_teacher_chunk_size: int = 0,
     ):
         super().__init__(
@@ -139,7 +117,6 @@ class DiffusionSDPOTrainer(GRPOTrainer):
         self.sdpo_donor_min_correctness_start = sdpo_donor_min_correctness_start
         self.sdpo_donor_min_correctness_warmup_steps = sdpo_donor_min_correctness_warmup_steps
         self.sd_train_threshold = sd_train_threshold
-        self.reinforce_lambda = reinforce_lambda
         self.sd_teacher_chunk_size = sd_teacher_chunk_size
 
     def _current_donor_min_correctness(self) -> float:
@@ -196,9 +173,7 @@ class DiffusionSDPOTrainer(GRPOTrainer):
         return inputs
 
     # ------------------------------------------------------------------
-    # Generation: caches trajectory states + per-position commit steps.
-    # (No commitment-softmax cache: the teacher here is the feedback-conditioned
-    #  forward at train time, not the rollout's own cached prediction.)
+    # Generation.
     # ------------------------------------------------------------------
 
     def generate_with_trajectory(
@@ -216,13 +191,7 @@ class DiffusionSDPOTrainer(GRPOTrainer):
     ):
         """
         Returns:
-            x:                 final completion ids [bs, seq_len]
-            trajectory_states: [T+1, bs, seq_len]  token-id state at each step
-                               ([0]=all-mask canvas y^T, [T]=final y^0)
-            commit_steps:      [bs, gen_length]  code-step at which each completion
-                               position was committed (-1 if never).
-            block_of_step:     [T]  block index active at each denoising step (data-dependent
-                               for fast_dllm; equals step//steps_per_block for fixed-step).
+            x: final completion ids [bs, seq_len]
         """
         bs = prompt.shape[0]
         dtype = model.dtype
@@ -236,12 +205,6 @@ class DiffusionSDPOTrainer(GRPOTrainer):
         assert gen_length % block_length == 0
         num_blocks = gen_length // block_length
         steps_per_block = max(1, steps // num_blocks)
-
-        trajectory_states = [x.clone()]
-        commit_steps = torch.full((bs, gen_length), -1, dtype=torch.long, device=device)
-
-        global_step = 0
-        block_of_step = []
 
         for num_block in range(num_blocks):
             start_idx = prompt_len + num_block * block_length
@@ -306,27 +269,14 @@ class DiffusionSDPOTrainer(GRPOTrainer):
                                 _, sel = torch.topk(confidence[j], k=num_tokens)
                                 transfer_index[j, sel] = True
 
-                    # Record the commit step for completion positions committed NOW.
-                    completion_transfer = transfer_index[:, prompt_len:]  # [bs, gen_len]
-                    for b in range(bs):
-                        pos = completion_transfer[b].nonzero(as_tuple=True)[0]
-                        if len(pos) > 0:
-                            commit_steps[b, pos] = global_step
-
                     x[transfer_index] = x0[transfer_index]
                     del x0, confidence, transfer_index
-
-                trajectory_states.append(x.clone())
-                block_of_step.append(num_block)
-                global_step += 1
 
                 if remasking == "fast_dllm" and not (x[:, start_idx:end_idx] == mask_id).any():
                     break
 
-        trajectory_states = torch.stack(trajectory_states, dim=0)
-        block_of_step = torch.tensor(block_of_step, dtype=torch.long, device=device)
         torch.cuda.empty_cache()
-        return x, trajectory_states, commit_steps, block_of_step
+        return x
 
     # ------------------------------------------------------------------
     # Rollout + reward + donor selection
@@ -362,7 +312,7 @@ class DiffusionSDPOTrainer(GRPOTrainer):
         temperature = self.args.temperature or 0.0
         cfg_scale = self.args.cfg_scale
 
-        # ---------- Generation with trajectory caching ----------
+        # ---------- Generation ----------
         with unwrap_model_for_generation(self.model_wrapped, self.accelerator) as unwrapped_model:
             generation_batch_size = self.args.generation_batch_size
             if self.args.remasking == "fast_dllm" and prompt_ids.size(0) > generation_batch_size:
@@ -371,12 +321,12 @@ class DiffusionSDPOTrainer(GRPOTrainer):
                     f"in one call (shared denoising schedule). Set generation_batch_size "
                     f">= per-device batch ({prompt_ids.size(0)}); got {generation_batch_size}."
                 )
-            all_final_ids, all_traj_states, all_commit_steps, all_block_of_step = [], [], [], []
+            all_final_ids = []
             with torch.no_grad():
                 for i in range(0, prompt_ids.size(0), generation_batch_size):
                     end_i = min(i + generation_batch_size, prompt_ids.size(0))
                     batch_prompt_ids = prompt_ids[i:end_i]
-                    final_ids, traj_states, c_steps, blk_of_step = self.generate_with_trajectory(
+                    final_ids = self.generate_with_trajectory(
                         model=unwrapped_model,
                         prompt=batch_prompt_ids,
                         steps=steps,
@@ -389,16 +339,10 @@ class DiffusionSDPOTrainer(GRPOTrainer):
                         threshold=self.sd_train_threshold,
                     )
                     all_final_ids.append(final_ids)
-                    all_traj_states.append(traj_states)
-                    all_commit_steps.append(c_steps)
-                    all_block_of_step.append(blk_of_step)
                     del batch_prompt_ids
                     torch.cuda.empty_cache()
 
         prompt_completion_ids = torch.cat(all_final_ids, dim=0)
-        trajectory_states = torch.cat(all_traj_states, dim=1)   # [T+1, bs, seq_len]
-        commit_steps = torch.cat(all_commit_steps, dim=0)        # [bs, gen_len]
-        block_of_step = all_block_of_step[0]                     # [T] (shared lockstep schedule)
 
         prompt_length = prompt_ids.size(1)
         prompt_ids = prompt_completion_ids[:, :prompt_length]
@@ -488,14 +432,15 @@ class DiffusionSDPOTrainer(GRPOTrainer):
         # the composite-max tie-break below then picks the strongest among them.
         is_correct = correctness_rewards > 0                            # [bs] bool
         is_failed = ~is_correct                                         # [bs] bool
-        group_of_rollout = torch.arange(bs, device=device) // self.num_generations  # [bs]
 
-        # donor_data_per_group[g] = list of (completion_ids, reward) for every rollout in the
-        # group whose correctness reward clears the quality threshold. Using all eligible rollouts
-        # (not just the single best) lets the loss weight each by V(y^0), which is the theoretically
-        # correct thing for partial-credit tasks (sudoku, countdown) where no rollout may be fully
-        # correct but several have meaningfully different quality levels. For binary-reward tasks the
-        # single correct rollout(s) still dominate naturally.
+        # donor_data_per_group[g] = list of (completion_ids, reward, valid_len) for every rollout in
+        # the group whose correctness reward clears the quality threshold. valid_len (from
+        # completion_mask, i.e. up to and including the first EOS) lets _sdpo_loss restrict its
+        # random masking to real content instead of trailing post-EOS padding. Using all eligible
+        # rollouts (not just the single best) lets the loss weight each by V(y^0), which is the
+        # theoretically correct thing for partial-credit tasks (sudoku, countdown) where no rollout
+        # may be fully correct but several have meaningfully different quality levels. For
+        # binary-reward tasks the single correct rollout(s) still dominate naturally.
         donor_data_per_group: list[list[tuple] | None] = [None] * num_groups
         group_has_donor = torch.zeros(num_groups, dtype=torch.bool, device=device)
         donor_min_correctness = self._current_donor_min_correctness()
@@ -506,7 +451,11 @@ class DiffusionSDPOTrainer(GRPOTrainer):
             if not eligible.any():
                 continue
             donors = [
-                (completion_ids[base + i].clone(), correctness_rewards[base + i].item())
+                (
+                    completion_ids[base + i].clone(),
+                    correctness_rewards[base + i].item(),
+                    int(completion_mask[base + i].sum().item()),
+                )
                 for i in eligible.nonzero(as_tuple=True)[0]
             ]
             donor_data_per_group[g] = donors
@@ -558,12 +507,8 @@ class DiffusionSDPOTrainer(GRPOTrainer):
             "prompt_mask": prompt_mask,
             "completion_ids": completion_ids,
             "completion_mask": completion_mask,
-            "trajectory_states": trajectory_states,                     # [T+1, bs, seq_len]
-            "commit_steps": commit_steps,                               # [bs, gen_len]
-            "block_of_step": block_of_step,                             # [T]
             "correctness_rewards": correctness_rewards,                  # [bs] float
             "is_failed": is_failed,                                     # [bs] bool
-            "group_of_rollout": group_of_rollout,                       # [bs] long
             "group_has_donor": group_has_donor,                         # [num_groups] bool
             "donor_data_per_group": donor_data_per_group,               # list[list[(ids,reward)]|None]
         }
@@ -575,26 +520,15 @@ class DiffusionSDPOTrainer(GRPOTrainer):
     @profiling_decorator
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
         if return_outputs:
-            raise ValueError("DiffusionSDPOReinforceTrainer does not support returning outputs")
+            raise ValueError("DiffusionSDPOTrainer does not support returning outputs")
 
         sdpo_loss = self._sdpo_loss(model, inputs)
-        loss = sdpo_loss
-
-        if self.reinforce_lambda > 0.0:
-            rf_loss = self._reinforce_loss(model, inputs)
-            loss = loss + rf_loss
-        else:
-            rf_loss = None
 
         mode = "eval" if self.control.should_evaluate else "train"
         self._metrics[mode].setdefault("sdpo_loss", []).append(
             self.accelerator.gather_for_metrics(sdpo_loss.detach()).mean().item()
         )
-        if rf_loss is not None:
-            self._metrics[mode].setdefault("reinforce_loss", []).append(
-                self.accelerator.gather_for_metrics(rf_loss.detach()).mean().item()
-            )
-        return loss
+        return sdpo_loss
 
     def _sdpo_loss(self, model, inputs) -> torch.Tensor:
         """dLLM-ELBO SDPO with LOO-final teacher, V(y^0)-weighted.
@@ -606,6 +540,10 @@ class DiffusionSDPOTrainer(GRPOTrainer):
             its true y^0 token, so the teacher genuinely predicts i from clean context instead
             of reading an already-visible token off its own input.
           - Per-donor KL = mean_i KL(student_i || sg[teacher_i^loo]) for i in M.
+
+        M is sampled only from the donor's valid region (positions up to and including its first
+        EOS, per completion_mask) — never from trailing post-EOS padding, which would otherwise
+        contribute meaningless KL terms and dilute the real signal.
 
         Groups are averaged equally. Within each group the per-donor KL terms are combined
         as a V(y^0)-weighted mean:
@@ -648,10 +586,11 @@ class DiffusionSDPOTrainer(GRPOTrainer):
             prompt_g = prompt_ids[base]             # [prompt_len], shared by all donors in group
             span_start = len(student_seqs)
 
-            for donor_y0, donor_reward in donor_data_per_group[g]:
-                # Independent random masking per donor.
-                n_mask = torch.randint(1, gen_len + 1, (1,), device=device).item()
-                mask_pos = torch.randperm(gen_len, device=device)[:n_mask]
+            for donor_y0, donor_reward, valid_len in donor_data_per_group[g]:
+                # Independent random masking per donor, restricted to real content (up to and
+                # including the first EOS) so post-EOS padding never enters the KL.
+                n_mask = torch.randint(1, valid_len + 1, (1,), device=device).item()
+                mask_pos = torch.randperm(valid_len, device=device)[:n_mask]
 
                 student_comp = donor_y0.clone()
                 student_comp[mask_pos] = mask_id
@@ -719,82 +658,6 @@ class DiffusionSDPOTrainer(GRPOTrainer):
             kl_per_group.append((w * kl).sum() / w.sum())
 
         return self.sdpo_lambda * torch.stack(kl_per_group).mean()
-
-    def _reinforce_loss(self, model, inputs) -> torch.Tensor:
-        """Trajectory REINFORCE on failed rollouts.
-
-        For each failed rollout b in groups that have at least one success:
-          - advantage_b = reward_b - group_mean_reward  (strictly negative here)
-          - Sample one denoising step t ~ U[0, T)
-          - action = tokens committed at exactly step t in rollout b's trajectory
-          - loss_b = -advantage_b * mean_{l in U_t^b} log π_θ(y_l^0 | x, y^t_b)
-        Final loss = reinforce_lambda * mean_b[loss_b]
-
-        Groups where ALL rollouts failed have group_mean = 0, so advantage = 0 for every
-        member: those groups produce no gradient (the cold-start problem). This is correct —
-        we cannot push the model in a meaningful direction without any success to anchor the
-        baseline.
-        """
-        trajectory_states = inputs["trajectory_states"]     # [T+1, bs, seq_len]
-        commit_steps = inputs["commit_steps"]               # [bs, gen_len]
-        completion_ids = inputs["completion_ids"]           # [bs, gen_len]
-        completion_mask = inputs["completion_mask"]         # [bs, gen_len]
-        correctness_rewards = inputs["correctness_rewards"] # [bs]
-        is_failed = inputs["is_failed"]                     # [bs]
-        group_of_rollout = inputs["group_of_rollout"]       # [bs]
-
-        T = trajectory_states.shape[0] - 1
-        bs, gen_len = commit_steps.shape
-        prompt_len = inputs["prompt_ids"].shape[1]
-        device = trajectory_states.device
-        num_groups = inputs["group_has_donor"].shape[0]
-
-        # Per-group mean reward (baseline). scatter_add is O(bs) and avoids a Python loop.
-        group_reward_sum = torch.zeros(num_groups, device=device).scatter_add(
-            0, group_of_rollout, correctness_rewards
-        )
-        group_count = torch.zeros(num_groups, device=device).scatter_add(
-            0, group_of_rollout, torch.ones(bs, device=device)
-        )
-        baseline = (group_reward_sum / group_count.clamp(min=1))[group_of_rollout]  # [bs]
-        advantage = correctness_rewards - baseline  # [bs]; ≤ 0 for failed rollouts
-
-        # Keep only failed rollouts whose group has at least one success (advantage < 0).
-        # All-failed groups produce advantage = 0 - 0 = 0 → no signal → skip cleanly.
-        failed_idx = (is_failed & (advantage < 0)).nonzero(as_tuple=True)[0]   # [n_useful]
-        if failed_idx.numel() == 0:
-            # Nothing to train on; dummy forward so DDP all-reduce doesn't hang.
-            return model(inputs["prompt_ids"][:1]).logits.sum() * 0.0
-
-        # Sample one noise level t per rollout, then fetch the trajectory state y^t.
-        t_per = torch.randint(0, T, (failed_idx.shape[0],), device=device)    # [n_useful]
-        states = trajectory_states[t_per, failed_idx]                         # [n_useful, seq_len]
-
-        # Forward on failed states WITH gradient.
-        with torch.amp.autocast('cuda', enabled=True):
-            logits = model(states).logits[:, prompt_len:, :].float()   # [n_useful, gen_len, V]
-
-        # Positions committed exactly at the sampled step t (the "actions" taken at that step).
-        committed_at_t = (commit_steps[failed_idx] == t_per.unsqueeze(1))      # [n_useful, gen_len]
-        valid = committed_at_t & completion_mask[failed_idx].bool()            # [n_useful, gen_len]
-
-        if not valid.any():
-            return logits.sum() * 0.0
-
-        # Log-prob of the committed tokens under the current policy.
-        targets = completion_ids[failed_idx]                                   # [n_useful, gen_len]
-        log_probs = F.log_softmax(logits, dim=-1)                              # [n_useful, gen_len, V]
-        token_lp = log_probs.gather(-1, targets.unsqueeze(-1)).squeeze(-1)    # [n_useful, gen_len]
-
-        # Normalize by the number of committed positions so rollouts at sparse steps don't
-        # dominate, then scale by (negative) advantage.
-        n_committed = valid.float().sum(dim=-1).clamp(min=1)                  # [n_useful]
-        step_lp = (token_lp * valid.float()).sum(dim=-1) / n_committed        # [n_useful]
-        adv = advantage[failed_idx]                                            # [n_useful], all < 0
-
-        # Minimize -advantage * log_prob. Since advantage < 0 this reduces log_prob,
-        # i.e. the model becomes less likely to make the same decisions in the same context.
-        return self.reinforce_lambda * -(adv * step_lp).mean()
 
     def _divergence(self, student_logits, teacher_logits):
         """Per-position divergence over the full vocab. student carries grad; teacher is sg."""
