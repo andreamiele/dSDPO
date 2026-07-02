@@ -14,7 +14,7 @@ MASTER_PORT=${MASTER_PORT:-$(( 10000 + (${SLURM_JOB_ID:-$RANDOM} % 20000) ))}
 
 accelerate launch \
     --config_file accelerate_2gpu.yaml \
-    --main_process_port ${MASTER_PORT} diff_sdpo_train.py \
+    --main_process_port ${MASTER_PORT} diffu_sdpo_train.py \
     --config $CONFIG \
     --model_path $MODEL_PATH \
     --dataset $DATASET \

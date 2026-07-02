@@ -55,8 +55,8 @@ gradient_checkpointing_kwargs:
 
 resume_from_checkpoint: false
 
-run_name: diff_sdpo_gsm8k_fastdllm_L256
-output_dir: checkpoints/diff_sdpo_gsm8k_fastdllm_L256
+run_name: diffu_sdpo_gsm8k_fastdllm_L256
+output_dir: checkpoints/diffu_sdpo_gsm8k_fastdllm_L256
 
 save_steps: 500
 save_strategy: steps
