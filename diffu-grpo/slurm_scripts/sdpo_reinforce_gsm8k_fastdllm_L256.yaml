@@ -1,8 +1,9 @@
 # DiffusionSDPOReinforceTrainer — GSM8K, fast_dllm, L=256
 #
 # Two-term loss:
-#   SDPO  : KL(student(prompt+masked_donor) || sg[teacher(prompt+donor_y0)])
-#            on correct "donor" rollouts in each GRPO group.
+#   SDPO  : KL(student(prompt+masked_donor) || sg[teacher_i^loo])  for each masked position i,
+#            where teacher_i^loo = model(prompt + remask_i(donor_y0)) only remasks position i
+#            (LOO-final teacher) — on correct "donor" rollouts in each GRPO group.
 #   REINFORCE: -advantage * log π(token | y^t) on failed rollouts with negative advantage.
 #              Set reinforce_lambda: 0.0 to run pure SDPO (ablation).
 #
@@ -41,12 +42,12 @@ logging_steps: 1
 learning_rate: 3e-6
 lr_scheduler_type: constant_with_warmup
 
-num_generations: 4
+num_generations: 8
 num_train_epochs: 1
 
 per_device_eval_batch_size: 1
-per_device_train_batch_size: 4
-gradient_accumulation_steps: 4
+per_device_train_batch_size: 8   # must equal num_generations: a group must live entirely on one device
+gradient_accumulation_steps: 2   # halved (4->2) so prompts-per-optimizer-step stays ~unchanged
 
 gradient_checkpointing: false
 gradient_checkpointing_kwargs:
@@ -54,8 +55,8 @@ gradient_checkpointing_kwargs:
 
 resume_from_checkpoint: false
 
-run_name: sdpo_reinforce_gsm8k_fastdllm_L256
-output_dir: checkpoints/sdpo_reinforce_gsm8k_fastdllm_L256
+run_name: diff_sdpo_gsm8k_fastdllm_L256
+output_dir: checkpoints/diff_sdpo_gsm8k_fastdllm_L256
 
 save_steps: 500
 save_strategy: steps
@@ -66,7 +67,8 @@ max_completion_length: 256
 max_prompt_length: 200
 block_length: 64
 diffusion_steps: 256       # inert under fast_dllm; kept for record-keeping
-generation_batch_size: 8
+generation_batch_size: 8   # must be >= per_device_train_batch_size (fast_dllm generates the whole
+                           # per-device batch in one call); already at the new minimum of 8
 remasking: fast_dllm
 random_masking: true
 p_mask_prompt: 0.15
@@ -85,6 +87,12 @@ sdpo_lambda: 1.0           # scale on the SDPO KL loss
 # fast_dllm rollout confidence threshold (tokens committed when confidence > threshold)
 sd_train_threshold: 0.9
 
+# LOO-final teacher issues one forward row per masked student position (batch can reach
+# num_donors * gen_len, i.e. up to 8 * 256 = 2048 rows here, doubled now that num_generations=8).
+# Chunk the teacher forward to bound peak no_grad activation memory; tune based on GPU headroom.
+# 0 = single forward call.
+sd_teacher_chunk_size: 32
+
 # Donor eligibility (which correct rollouts qualify as teacher signal)
 # GSM8K reward is binary {0, 2}: any correct rollout (correctness_reward > 0) qualifies.
 # For partial-credit tasks (sudoku/countdown) raise sdpo_donor_min_correctness to ~0.7-0.8
@@ -96,4 +104,4 @@ sdpo_donor_min_correctness_warmup_steps: 0
 # REINFORCE on failed rollouts
 # Set to 0.0 to run pure SDPO (no negative RL term).
 # Start small (0.01-0.1); monitor reinforce_loss vs sdpo_loss scales in wandb.
-reinforce_lambda: 0.1
+reinforce_lambda: 0

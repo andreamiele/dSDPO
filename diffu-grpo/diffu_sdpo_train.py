@@ -2,13 +2,14 @@
 Training script for DiffusionSDPOReinforceTrainer (dLLM-trajectory SDPO + REINFORCE).
 
 Two-term loss:
-  SDPO      : KL(student(prompt+masked_donor) || sg[teacher(prompt+donor_y0)])
-              on correct donor rollouts — no feedback re-prompting (simpler than sdpo_traj).
+  SDPO      : KL(student(prompt+masked_donor) || sg[teacher_i^loo]) for each masked position i,
+              where teacher_i^loo = model(prompt + remask_i(donor_y0)) — LOO-final teacher —
+              on correct donor rollouts. No feedback re-prompting (simpler than sdpo_traj).
   REINFORCE : -advantage * log π(token | y^t) on failed rollouts with negative advantage.
               Disabled when reinforce_lambda=0.0 (pure SDPO ablation).
 
 Usage:
-    accelerate launch --config_file accelerate_2gpu.yaml sdpo_reinforce_train.py \
+    accelerate launch --config_file accelerate_2gpu.yaml diffu_sdpo_train.py \
         --config slurm_scripts/sdpo_reinforce_gsm8k_fastdllm_L256.yaml \
         --model_path GSAI-ML/LLaDA-8B-Instruct \
         --dataset gsm8k \
@@ -25,7 +26,7 @@ from transformers import AutoTokenizer, AutoModel, BitsAndBytesConfig
 from trl import TrlParser, ModelConfig
 from peft import LoraConfig
 
-from sdpo_reinforce_trainer import DiffusionSDPOReinforceTrainer
+from diffu_sdpo_trainer import DiffusionSDPOTrainer
 from diffu_grpo_config import DiffuGRPOConfig
 from reward_func import (
     xmlcount_reward_func,
@@ -99,6 +100,15 @@ class SDPOReinforceConfig(DiffuGRPOConfig):
             "0.0 disables the term (pure SDPO)."
         },
     )
+    sd_teacher_chunk_size: int = field(
+        default=0,
+        metadata={
+            "help": "Max rows per LOO-final teacher forward call in _sdpo_loss. The teacher issues "
+            "one row per masked student position, so its batch can be up to gen_len times the "
+            "student batch. 0 = single forward over all rows; set a positive value (e.g. 32) to "
+            "bound peak activation memory at the cost of extra sequential no_grad forward calls."
+        },
+    )
 
 
 def main(config: SDPOReinforceConfig, model_config: ModelConfig):
@@ -166,7 +176,7 @@ def main(config: SDPOReinforceConfig, model_config: ModelConfig):
         lora_dropout=model_config.lora_dropout,
     )
 
-    trainer = DiffusionSDPOReinforceTrainer(
+    trainer = DiffusionSDPOTrainer(
         args=config,
         model=model,
         peft_config=peft_config,
@@ -182,6 +192,7 @@ def main(config: SDPOReinforceConfig, model_config: ModelConfig):
         sdpo_donor_min_correctness_warmup_steps=config.sdpo_donor_min_correctness_warmup_steps,
         sd_train_threshold=config.sd_train_threshold,
         reinforce_lambda=config.reinforce_lambda,
+        sd_teacher_chunk_size=config.sd_teacher_chunk_size,
     )
 
     if config.save_steps % config.num_iterations != 0:

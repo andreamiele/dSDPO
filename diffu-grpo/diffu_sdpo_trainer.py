@@ -7,20 +7,23 @@ Combines two complementary losses:
 ─── 1. SDPO loss  (_sdpo_loss) ──────────────────────────────────────────────
 For each GRPO group that contains at least one correct ("donor") rollout:
 
-    Student : p_θ( · | x, mask(y^0_d, M) )   — WITH gradient
-    Teacher : sg[ p_θ( · | x, y^0_d ) ]       — NO gradient, clean sequence
+    Student : p_θ( · | x, mask(y^0_d, M) )        — WITH gradient
+    Teacher : sg[ p_θ( · | x, remask_i(y^0_d) ) ]_i  for each i ∈ M — NO gradient, LOO-final
 
-    per-donor KL = mean_{l ∈ M} KL( student_l || teacher_l )
+    per-donor KL = mean_{i ∈ M} KL( student_i || teacher_i^loo )
 
     group_loss = Σ_d [ V(y^0_d) · kl_d ] / Σ_d V(y^0_d)
                (V = donor reward; binary tasks → unweighted mean over donors)
 
     total_sdpo = mean over groups
 
-Teacher is the *same* policy forwarded on the *clean* donor completion y^0 (no
-noisy state, no external feedback prompt). This is a denoising self-distillation:
-the unmasked policy is a better-informed version of the masked student and acts
-as a free soft label target.
+Teacher is the *same* policy forwarded once per masked position i ∈ M, each time
+remasking *only* i and leaving every other position (including the rest of M) at
+its true y^0 token. This leave-one-out-final teacher is more expensive than a
+single clean-sequence forward but avoids the degenerate case where the teacher
+can just read an already-visible token off its own input: each teacher_i^loo is
+a genuine prediction of i from clean context, and acts as a free soft label
+target for the masked student.
 
 ─── 2. REINFORCE loss  (_reinforce_loss, active when reinforce_lambda > 0) ──
 For every *failed* rollout b in groups that have at least one success:
@@ -40,10 +43,10 @@ gradient (no anchor baseline).
     L = L_SDPO + L_REINFORCE
 
 Cost / memory (MC variant, sd_use_mc=True):
-    * 1 student forward WITH grad  per donor         (grad memory ≈ GRPO)
-    * 1 teacher forward  NO  grad  per donor         (cheap)
-    * 1 student forward WITH grad  per failed rollout (same as above)
-    NFE per inner step ≈ 2 · |donors| + |failed|
+    * 1 student forward  WITH grad  per donor                  (grad memory ≈ GRPO)
+    * 1 teacher forward  NO  grad   per masked position |M_d|   (chunked via sd_teacher_chunk_size)
+    * 1 student forward  WITH grad  per failed rollout          (same as above)
+    NFE per inner step ≈ |donors| + Σ_d |M_d| + |failed|
 """
 
 import numpy as np
@@ -68,7 +71,7 @@ from trl.trainer.utils import print_prompt_completions_sample
 RewardFunc = Union[str, PreTrainedModel, Callable[[list, list], list[float]]]
 
 
-class DiffusionSDPOReinforceTrainer(GRPOTrainer):
+class DiffusionSDPOTrainer(GRPOTrainer):
     """
     dLLM-trajectory SDPO trainer (feedback-conditioned teacher).
 
@@ -85,6 +88,10 @@ class DiffusionSDPOReinforceTrainer(GRPOTrainer):
             no annealing, threshold fixed at `sdpo_donor_min_correctness` from the start). Useful
             for partial-credit tasks (sudoku/countdown) where a high static threshold has no donor
             early in training, starving SD training entirely.
+        sd_teacher_chunk_size (int): max rows per teacher forward call in `_sdpo_loss` (default 0 =
+            single call over all rows). The LOO-final teacher issues one row per masked student
+            position, so the teacher batch can be up to `gen_len` times the student batch; chunking
+            bounds peak activation memory at the cost of extra sequential forward calls.
     """
 
     def __init__(
@@ -108,6 +115,7 @@ class DiffusionSDPOReinforceTrainer(GRPOTrainer):
         sdpo_donor_min_correctness_warmup_steps: int = 0,
         sd_train_threshold: float = 0.9,
         reinforce_lambda: float = 0.0,
+        sd_teacher_chunk_size: int = 0,
     ):
         super().__init__(
             model=model,
@@ -132,6 +140,7 @@ class DiffusionSDPOReinforceTrainer(GRPOTrainer):
         self.sdpo_donor_min_correctness_warmup_steps = sdpo_donor_min_correctness_warmup_steps
         self.sd_train_threshold = sd_train_threshold
         self.reinforce_lambda = reinforce_lambda
+        self.sd_teacher_chunk_size = sd_teacher_chunk_size
 
     def _current_donor_min_correctness(self) -> float:
         """Linearly anneal the donor-eligibility threshold from `_start` up to the configured
@@ -588,18 +597,27 @@ class DiffusionSDPOReinforceTrainer(GRPOTrainer):
         return loss
 
     def _sdpo_loss(self, model, inputs) -> torch.Tensor:
-        """dLLM-ELBO SDPO with LOO-on-Donor teacher, V(y^0)-weighted.
+        """dLLM-ELBO SDPO with LOO-final teacher, V(y^0)-weighted.
 
         For every eligible donor rollout in each group:
-          - Student: model([prompt | donor_y0 with random mask M])   — WITH gradient.
-          - Teacher: model([prompt | donor_y0])                      — NO gradient, eval mode.
-          - Per-donor KL = mean_i KL(student_i || sg[teacher_i]) for i in M.
+          - Student: model([prompt | donor_y0 with random mask M])          — WITH gradient.
+          - Teacher: for each i in M, model([prompt | remask_i(donor_y0)])  — NO gradient, eval mode.
+            Only position i is remasked; every other position (including the rest of M) keeps
+            its true y^0 token, so the teacher genuinely predicts i from clean context instead
+            of reading an already-visible token off its own input.
+          - Per-donor KL = mean_i KL(student_i || sg[teacher_i^loo]) for i in M.
 
         Groups are averaged equally. Within each group the per-donor KL terms are combined
         as a V(y^0)-weighted mean:
             group_loss = sum_d [V(y^0_d) * kl_d] / sum_d V(y^0_d)
         For binary-reward tasks this reduces to an unweighted mean over the correct donors.
         For partial-credit tasks (sudoku, countdown) higher-quality donors pull harder.
+
+        The LOO teacher needs one forward row per masked student position, so its batch can be
+        up to `gen_len` times the student batch. `self.sd_teacher_chunk_size` (0 = single call)
+        bounds how many teacher rows are forwarded at once; only the logits at each row's own
+        remasked position are kept, so chunking also avoids ever materializing a full
+        [teacher_rows, gen_len, vocab] tensor.
         """
         prompt_ids = inputs["prompt_ids"]                 # [bs, prompt_len]
         completion_ids = inputs["completion_ids"]         # [bs, gen_len]
@@ -614,10 +632,14 @@ class DiffusionSDPOReinforceTrainer(GRPOTrainer):
 
         # Build flat lists across all (group, donor) pairs; record group boundaries for aggregation.
         student_seqs: list[torch.Tensor] = []
-        teacher_seqs: list[torch.Tensor] = []
         mask_pos_list: list[torch.Tensor] = []
         flat_weights: list[float] = []
         group_spans: list[tuple[int, int]] = []  # (start, end) index in flat lists, per group
+
+        # LOO-final teacher rows: one per (donor, masked position), remasking only that position.
+        teacher_seqs: list[torch.Tensor] = []
+        teacher_target_pos: list[int] = []       # position remasked in the matching teacher row
+        teacher_span_of_donor: list[tuple[int, int]] = []  # (start, end) into teacher_seqs, per donor
 
         for g in range(num_groups):
             if not group_has_donor[g]:
@@ -635,9 +657,16 @@ class DiffusionSDPOReinforceTrainer(GRPOTrainer):
                 student_comp[mask_pos] = mask_id
 
                 student_seqs.append(torch.cat([prompt_g, student_comp]))   # [seq_len]
-                teacher_seqs.append(torch.cat([prompt_g, donor_y0]))       # [seq_len]
                 mask_pos_list.append(mask_pos)
                 flat_weights.append(donor_reward)
+
+                teacher_start = len(teacher_seqs)
+                for pos in mask_pos.tolist():
+                    teacher_comp = donor_y0.clone()
+                    teacher_comp[pos] = mask_id     # remask only this one position
+                    teacher_seqs.append(torch.cat([prompt_g, teacher_comp]))
+                    teacher_target_pos.append(pos)
+                teacher_span_of_donor.append((teacher_start, len(teacher_seqs)))
 
             group_spans.append((span_start, len(student_seqs)))
 
@@ -649,24 +678,37 @@ class DiffusionSDPOReinforceTrainer(GRPOTrainer):
         with torch.amp.autocast('cuda', enabled=True):
             student_logits = model(student_batch).logits[:, prompt_len:, :].float()   # [N, gen_len, V]
 
-        # ---- Teacher forward: one batched call, eval mode, NO gradient ----
-        teacher_batch = torch.stack(teacher_seqs)    # [N, seq_len]
+        # ---- Teacher forward: LOO-final, chunked, eval mode, NO gradient ----
+        teacher_batch = torch.stack(teacher_seqs)    # [M, seq_len], M = sum_d |mask_pos_d|
+        teacher_target_pos_t = torch.tensor(teacher_target_pos, device=device)  # [M]
+        chunk_size = self.sd_teacher_chunk_size if self.sd_teacher_chunk_size > 0 else teacher_batch.shape[0]
         was_training = model.training
         model.eval()
         try:
+            loo_logits_chunks = []
             with torch.no_grad():
                 with torch.amp.autocast('cuda', enabled=True):
-                    teacher_logits = model(teacher_batch).logits[:, prompt_len:, :].float()  # [N, gen_len, V]
+                    for start in range(0, teacher_batch.shape[0], chunk_size):
+                        chunk = teacher_batch[start:start + chunk_size]
+                        chunk_logits = model(chunk).logits[:, prompt_len:, :].float()  # [c, gen_len, V]
+                        chunk_pos = teacher_target_pos_t[start:start + chunk_size]
+                        loo_logits_chunks.append(
+                            chunk_logits[torch.arange(chunk_logits.shape[0], device=device), chunk_pos]
+                        )   # [c, V] — only the row's own remasked position is kept
+            loo_logits = torch.cat(loo_logits_chunks, dim=0)   # [M, V]
         finally:
             model.train(was_training)
 
-        # ---- Per-donor KL at masked positions ----
+        # ---- Per-donor KL: student at each masked position vs. its LOO teacher ----
         flat_kl: list[torch.Tensor] = []
         for i, mask_pos in enumerate(mask_pos_list):
+            t_start, t_end = teacher_span_of_donor[i]
+            # Row k of this donor's teacher span was remasked at mask_pos[k] (same build order),
+            # so loo_logits[t_start:t_end] already lines up 1:1 with mask_pos.
             div = self._divergence(
-                student_logits[i][mask_pos],    # [n_mask, V] — carries grad
-                teacher_logits[i][mask_pos],    # [n_mask, V] — no grad
-            )                                   # [n_mask]
+                student_logits[i][mask_pos],           # [n_mask, V] — carries grad
+                loo_logits[t_start:t_end],              # [n_mask, V] — no grad
+            )                                            # [n_mask]
             flat_kl.append(div.mean())
 
         # ---- V(y^0)-weighted mean within each group, then mean across groups ----
