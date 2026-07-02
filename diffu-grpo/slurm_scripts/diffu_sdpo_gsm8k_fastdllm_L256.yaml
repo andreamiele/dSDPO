@@ -91,7 +91,7 @@ sd_train_threshold: 0.9
 # num_donors * gen_len, i.e. up to 8 * 256 = 2048 rows here, doubled now that num_generations=8).
 # Chunk the teacher forward to bound peak no_grad activation memory; tune based on GPU headroom.
 # 0 = single forward call.
-sd_teacher_chunk_size: 32
+sd_teacher_chunk_size: 64
 
 # Donor eligibility (which correct rollouts qualify as teacher signal)
 # GSM8K reward is binary {0, 2}: any correct rollout (correctness_reward > 0) qualifies.
