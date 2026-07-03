@@ -704,11 +704,11 @@ class DiffusionSDPOTrainer(GRPOTrainer):
         student_logp = F.log_softmax(student_logits, dim=-1)   # [N, V]
         if self.sd_divergence == "jsd":
             student_p = student_logp.exp()
-            teacher_p = F.softmax(teacher_logits, dim=-1)
+            teacher_logp = F.log_softmax(teacher_logits, dim=-1)   # numerically stable, matches student_logp
+            teacher_p = teacher_logp.exp()
             b = self.sd_jsd_beta
             m = b * teacher_p + (1.0 - b) * student_p
             log_m = torch.log(m.clamp(min=1e-10))
-            teacher_logp = torch.log(teacher_p.clamp(min=1e-10))
             kl_t_m = (teacher_p * (teacher_logp - log_m)).sum(dim=-1)
             kl_s_m = (student_p * (student_logp - log_m)).sum(dim=-1)
             return b * kl_t_m + (1.0 - b) * kl_s_m
