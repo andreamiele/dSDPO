@@ -20,17 +20,12 @@ its true y^0 token. This leave-one-out-final teacher is more expensive than a
 single clean-sequence forward but avoids the degenerate case where the teacher
 can just read an already-visible token off its own input: each teacher_i^loo is
 a genuine prediction of i from clean context, and acts as a free soft label
-target for the masked student.
-
-Block-decoding (fast_dllm) correction: LLaDA is architecturally bidirectional, but
-a fast_dllm rollout only ever denoises block k once blocks < k are clean, with
-blocks > k still fully masked and causally irrelevant to that step. So when i falls
-in block k, remask_i additionally remasks every position in blocks > k -- without
-this, the teacher would condition i's prediction on later-block content the policy
-never had access to when it actually committed to i, making the teacher answer an
-off-trajectory question instead of approximating this rollout's own
-success-conditioned posterior. No-op for non-blocked remasking (low_confidence/
-random), where the whole completion is one block.
+target for the masked student. This is deliberately decoding-schedule-agnostic:
+naive (low_confidence/random) whole-sequence decoding is the primary target, with
+block/fast_dllm decoding treated as a secondary inference-time optimization, so
+the teacher always conditions on the strongest available context (clean
+everywhere except i) rather than being restricted to whatever a particular
+rollout's block schedule would have had visible at the time.
 
 Cost / memory (MC variant, sd_use_mc=True):
     * 1 student forward  WITH grad  per donor                  (grad memory ≈ GRPO)
@@ -546,16 +541,12 @@ class DiffusionSDPOTrainer(GRPOTrainer):
         For every eligible donor rollout in each group:
           - Student: model([prompt | donor_y0 with random mask M])          — WITH gradient.
           - Teacher: for each i in M, model([prompt | remask_i(donor_y0)])  — NO gradient, eval mode.
-            Position i is remasked, and (when the rollout used fast_dllm block decoding) every
-            position in blocks strictly after i's own block is remasked too; every other position
-            (the clean prefix blocks and the rest of i's own block) keeps its true y^0 token. This
-            matches the context shape the block-decoding policy actually conditioned on when it
-            committed to i: LLaDA is architecturally bidirectional, so a plain remask-only-i
-            teacher would let it see later blocks that were still all-mask (and causally
-            irrelevant) at the time i was really generated -- an off-trajectory oracle rather than
-            an approximation of this rollout's own success-conditioned posterior. For non-blocked
-            remasking (low_confidence/random) the whole completion is one block and this is a
-            no-op: the teacher only ever remasks i itself.
+            Only position i is remasked; every other position (including the rest of M) keeps
+            its true y^0 token, so the teacher genuinely predicts i from clean context instead
+            of reading an already-visible token off its own input. This is the same regardless
+            of the rollout's decoding schedule (naive or fast_dllm block decoding) -- naive
+            whole-sequence decoding is the primary target and the teacher should always get the
+            strongest available context.
           - Per-donor KL = mean_i KL(student_i || sg[teacher_i^loo]) for i in M.
 
         M is sampled only from the donor's valid region (positions up to and including its first
@@ -584,20 +575,6 @@ class DiffusionSDPOTrainer(GRPOTrainer):
         device = prompt_ids.device
         num_groups = group_has_donor.shape[0]
         mask_id = self.args.mask_id
-
-        # Under fast_dllm (block) decoding, the rollout only ever denoised block k once every
-        # position in blocks < k was already clean, and positions in blocks > k were still fully
-        # masked and causally irrelevant to that decision. A LOO teacher that remasks only the
-        # single target position i and leaves the REST of the completion clean -- including
-        # blocks after i's own block -- hands the (architecturally bidirectional) LLaDA teacher
-        # future-block context the policy never had when it actually committed to i. That makes
-        # the teacher answer an off-trajectory question instead of approximating this rollout's
-        # own success-conditioned posterior. Guard against this by additionally remasking every
-        # position in blocks strictly after i's block, so the teacher only ever sees the same
-        # (clean prefix blocks, own in-progress block, fully-masked suffix blocks) context shape
-        # the real rollout used. Not needed for non-blocked remasking (low_confidence/random),
-        # where the whole completion is effectively one block and this is a no-op.
-        block_length = self.args.block_length if self.args.remasking == "fast_dllm" else gen_len
 
         # Build flat lists across all (group, donor) pairs; record group boundaries for aggregation.
         student_seqs: list[torch.Tensor] = []
@@ -633,16 +610,7 @@ class DiffusionSDPOTrainer(GRPOTrainer):
                 teacher_start = len(teacher_seqs)
                 for pos in mask_pos.tolist():
                     teacher_comp = donor_y0.clone()
-                    # Remask the target position AND every position in blocks strictly after
-                    # pos's own block, so the teacher's context shape (clean prefix blocks, own
-                    # block otherwise clean, masked suffix blocks) matches what the block-decoding
-                    # rollout actually saw when it committed to pos. A no-op when block_length
-                    # covers the whole completion (block_length == gen_len, i.e. non-blocked
-                    # remasking), since there is no "after this block" region in that case.
-                    future_start = ((pos // block_length) + 1) * block_length
-                    if future_start < valid_len:
-                        teacher_comp[future_start:valid_len] = mask_id
-                    teacher_comp[pos] = mask_id     # remask only this one position within its block
+                    teacher_comp[pos] = mask_id     # remask only this one position
                     teacher_seqs.append(torch.cat([prompt_g, teacher_comp]))
                     teacher_target_pos.append(pos)
                 teacher_span_of_donor.append((teacher_start, len(teacher_seqs)))
