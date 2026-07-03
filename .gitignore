@@ -56,3 +56,8 @@ log_pdfs/
 
 # log files
 diffu-grpo/*.log
+
+# research_loo autoresearch scaffold: scratch outputs, not meant to be committed
+diffu-grpo/research/*.log
+diffu-grpo/research/results.tsv
+diffu-grpo/research/scratch_checkpoints/
