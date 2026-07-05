@@ -10,23 +10,23 @@
 
 set -e
 
-CKPT_BASE=/users/staff/dmi-dmi/xu0005/dSDPO/diffu-grpo/checkpoints/sdpo_reinforce_gsm8k_fastdllm_2gpu_20260701_143232
+CKPT_BASE=/users/staff/dmi-dmi/xu0005/d1/diffu-grpo/checkpoints/diffu_sdpo_gsm8k_fastdllm_2gpu_20260702_221223
 THRESHOLDS=(0.6 0.7 0.8 0.9 0.95 0.99)  
 # THRESHOLDS=(0.1 0.3 0.5)
-CKPTS=(1500)
+CKPTS=(2500)
 PORT=29412
 
 for ckpt in "${CKPTS[@]}"; do
   for thr in "${THRESHOLDS[@]}"; do
-    OUT="eval_results/fastdllm/sdpoGSM8KreinforceL256_ckpt${ckpt}/thr${thr}"
+    OUT="eval_results/fastdllm/diffu_sdpo_gsm8k_fastdllm_ckpt${ckpt}/thr${thr}"
     mkdir -p "$OUT"
     echo "================ SDPO-traj (L256-trained) ckpt-${ckpt} | thr=${thr} | L=256 ================"
-    CUDA_VISIBLE_DEVICES=6,7 torchrun \
+    CUDA_VISIBLE_DEVICES=0,1 torchrun \
       --nproc_per_node 2 \
       --master_port $PORT \
       eval.py \
       --dataset gsm8k \
-      --batch_size 32 \
+      --batch_size 8 \
       --gen_length 256 \
       --block_length 64 \
       --remasking fast_dllm \
