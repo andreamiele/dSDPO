@@ -12,6 +12,9 @@
 #SBATCH --mail-type=BEGIN,END,FAIL
 #SBATCH --mail-user=shijian.xu@unibas.ch
 
+module load CUDA/13.3
+nvcc --version
+
 cd ~/dSDPO/diffu-grpo
 
 source $(conda info --base)/etc/profile.d/conda.sh
