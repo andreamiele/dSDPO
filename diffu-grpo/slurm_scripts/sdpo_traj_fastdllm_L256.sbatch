@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=diffu-sdpo-math500
 #SBATCH --partition=h200
-#SBATCH --time=03:00:00
+#SBATCH --time=3-00:00:00
 #SBATCH --qos=h200-1week
 #SBATCH --gres=gpu:2
 #SBATCH --ntasks=1
