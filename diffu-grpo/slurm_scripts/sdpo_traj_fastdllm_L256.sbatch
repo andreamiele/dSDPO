@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=diffu-sdpo-math500
+#SBATCH --job-name=diffu-sdpo-gsm8k-nofastdllm
 #SBATCH --partition=h200
 #SBATCH --time=3-00:00:00
 #SBATCH --qos=h200-1week
@@ -28,8 +28,8 @@ export LOGDIR="$ARTIFACT_DIR/checkpoints"
 export WANDB_DIR="$ARTIFACT_DIR/wandb"
 export WANDB_PROJECT=diffu-sdpo
 
-export DATASET=math
-export CONFIG=slurm_scripts/diffu_sdpo_math_fastdllm_L256.yaml
-export RUN_PREFIX=diffu_sdpo_math_fastdllm_L256
+export DATASET=gsm8k
+export CONFIG=slurm_scripts/diffu_sdpo_gsm8k_nofastdllm_L256.yaml
+export RUN_PREFIX=diffu_sdpo_gsm8k_nofastdllm_L256
 
 bash run_diffu_sdpo.sh
