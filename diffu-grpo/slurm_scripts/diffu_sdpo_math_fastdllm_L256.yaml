@@ -1,0 +1,100 @@
+# DiffusionSDPOTrainer -- Math500 variant of diffu_sdpo_gsm8k_fastdllm_L256.yaml.
+# ONLY change vs that file: dataset gsm8k -> math (data_utils.get_math_questions, i.e.
+# ankner/math-500), plus run_name/output_dir. Reward functions switch automatically in
+# diffu_sdpo_train.py (correctness_reward_func_math + boxed_and_answer_tags_format_reward).
+#
+# SDPO loss: KL(student(prompt+masked_donor) || sg[teacher_i^loo])  for each masked position i,
+#            where teacher_i^loo = model(prompt + remask_i(donor_y0)) only remasks position i
+#            (LOO-final teacher) — on correct "donor" rollouts in each GRPO group.
+
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# DiffuGRPOConfig / TrainingArguments
+dataset: math
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+num_generations: 8
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 8   # must equal num_generations: a group must live entirely on one device
+gradient_accumulation_steps: 2   # halved (4->2) so prompts-per-optimizer-step stays ~unchanged
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: diffu_sdpo_math_fastdllm_L256
+output_dir: checkpoints/diffu_sdpo_math_fastdllm_L256
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 15
+
+# Diffusion-specific — L=256 (identical to diffu_sdpo_gsm8k_fastdllm_L256)
+max_completion_length: 256
+max_prompt_length: 200
+
+block_length: 32
+
+diffusion_steps: 256       # inert under fast_dllm; kept for record-keeping
+generation_batch_size: 8   # must be >= per_device_train_batch_size (fast_dllm generates the whole
+                           # per-device batch in one call); already at the new minimum of 8
+remasking: fast_dllm
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.04                 # inert (compute_loss is pure SDPO; no ref-KL)
+epsilon: 0.5
+num_iterations: 4
+
+# --- DiffusionSDPOTrainer-specific ---
+
+# Distillation objective
+sd_use_mc: true            # MC step sampling (one t per rollout); False = sum over all T (ablation)
+sd_divergence: jsd         # 'kl' (reverse-KL) or 'jsd' (symmetric, bounded)
+sd_jsd_beta: 0.5           # JSD mixing coefficient (0.5 = symmetric); ignored when sd_divergence=kl
+sdpo_lambda: 1.0           # scale on the SDPO KL loss
+
+# fast_dllm rollout confidence threshold (tokens committed when confidence > threshold)
+sd_train_threshold: 0.9
+
+# LOO-final teacher issues one forward row per masked student position (batch can reach
+# num_donors * gen_len, i.e. up to 8 * 256 = 2048 rows here, doubled now that num_generations=8).
+# Chunk the teacher forward to bound peak no_grad activation memory; tune based on GPU headroom.
+# 0 = single forward call.
+sd_teacher_chunk_size: 64
+
+# Donor eligibility (which correct rollouts qualify as teacher signal)
+# Math500 reward (correctness_reward_func_math) is binary via \boxed{} + is_equiv(): any correct
+# rollout qualifies, same as GSM8K's binary {0, 2} reward.
+sdpo_donor_min_correctness: 0.0
+sdpo_donor_min_correctness_start: 0.0   # warmup start value (equals target → no annealing)
+sdpo_donor_min_correctness_warmup_steps: 0
