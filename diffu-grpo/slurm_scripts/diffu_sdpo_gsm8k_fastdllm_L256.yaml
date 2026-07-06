@@ -62,7 +62,9 @@ save_total_limit: 10
 # Diffusion-specific — L=256 (identical to sdpo_traj_fastdllm_L256)
 max_completion_length: 256
 max_prompt_length: 200
-block_length: 64
+
+block_length: 64           # considering go back to 32
+
 diffusion_steps: 256       # inert under fast_dllm; kept for record-keeping
 generation_batch_size: 8   # must be >= per_device_train_batch_size (fast_dllm generates the whole
                            # per-device batch in one call); already at the new minimum of 8

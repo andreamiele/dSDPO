@@ -10,10 +10,10 @@
 
 set -e
 
-CKPT_BASE=/users/staff/dmi-dmi/xu0005/d1/diffu-grpo/checkpoints/diffu_sdpo_gsm8k_fastdllm_2gpu_20260702_221223
+CKPT_BASE=/users/staff/dmi-dmi/xu0005/d1/diffu-grpo/checkpoints/diffu_sdpo_gsm8k_fastdllm_2gpu_20260705_134634
 THRESHOLDS=(0.6 0.7 0.8 0.9 0.95 0.99)  
 # THRESHOLDS=(0.1 0.3 0.5)
-CKPTS=(2500)
+CKPTS=(1500)
 PORT=29412
 
 for ckpt in "${CKPTS[@]}"; do
