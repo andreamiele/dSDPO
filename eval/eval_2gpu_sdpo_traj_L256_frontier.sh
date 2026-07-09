@@ -10,15 +10,15 @@
 
 set -e
 
-CKPT_BASE=/users/staff/dmi-dmi/xu0005/d1/diffu-grpo/checkpoints/diffu_sdpo_gsm8k_fastdllm_2gpu_20260705_134634
+CKPT_BASE=/users/staff/dmi-dmi/xu0005/d1/diffu-grpo/checkpoints/diffu_sdpo_gsm8k_low_confidence_L256_16847789
 THRESHOLDS=(0.6 0.7 0.8 0.9 0.95 0.99)  
 # THRESHOLDS=(0.1 0.3 0.5)
-CKPTS=(1500)
+CKPTS=(1000 1500 2000)
 PORT=29412
 
 for ckpt in "${CKPTS[@]}"; do
   for thr in "${THRESHOLDS[@]}"; do
-    OUT="eval_results/fastdllm/diffu_sdpo_gsm8k_fastdllm_ckpt${ckpt}/thr${thr}"
+    OUT="eval_results/fastdllm/diffu_sdpo_gsm8k_low_confidence_ckpt${ckpt}/thr${thr}"
     mkdir -p "$OUT"
     echo "================ SDPO-traj (L256-trained) ckpt-${ckpt} | thr=${thr} | L=256 ================"
     CUDA_VISIBLE_DEVICES=0,1 torchrun \
@@ -28,7 +28,7 @@ for ckpt in "${CKPTS[@]}"; do
       --dataset gsm8k \
       --batch_size 8 \
       --gen_length 256 \
-      --block_length 64 \
+      --block_length 32 \
       --remasking fast_dllm \
       --threshold "$thr" \
       --model_path GSAI-ML/LLaDA-8B-Instruct \

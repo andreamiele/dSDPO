@@ -9,14 +9,14 @@
 
 set -e
 
-CKPT_BASE=/users/staff/dmi-dmi/xu0005/dSDPO/diffu-grpo/checkpoints/sdpo_traj_math_fastdllm_2gpu_20260626_161717
+CKPT_BASE=/users/staff/dmi-dmi/xu0005/d1/diffu-grpo/checkpoints/diffu_sdpo_math_fastdllm_L256_16805157
 THRESHOLDS=(0.6 0.7 0.8 0.9 0.95 0.99)
-CKPTS=(2000 3500)
+CKPTS=(500 1000 1500)
 PORT=29413
 
 for ckpt in "${CKPTS[@]}"; do
   for thr in "${THRESHOLDS[@]}"; do
-    OUT="eval_results/fastdllm/sdpoMathL256_ckpt${ckpt}/thr${thr}"
+    OUT="eval_results/fastdllm/diffu_sdpo_math_fastdllm_ckpt${ckpt}/thr${thr}"
     mkdir -p "$OUT"
     echo "================ SDPO-traj math (L256-trained) ckpt-${ckpt} | thr=${thr} | L=256 ================"
     CUDA_VISIBLE_DEVICES=0,1 torchrun \
