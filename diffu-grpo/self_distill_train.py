@@ -215,6 +215,31 @@ class SelfDistillConfig(DiffuGRPOConfig):
             )
         },
     )
+    sd_length_penalty: float = field(
+        default=0.0,
+        metadata={
+            "help": (
+                "Length-graded raw-reward SD weight (L=256 NFE fix). Only active with "
+                "sd_raw_rewards=true. 0.0 (default): no-op. lambda>0: multiply the raw {0,2} "
+                "correctness SD weight by max(0, 1 - lambda * max(0, len - sd_length_target) / "
+                "(canvas - sd_length_target)), so over-long rollouts are down-weighted as SD "
+                "teachers. Keeps the raw-reward SD sharpening that yields low NFE, but redirects it "
+                "toward SHORT-correct rollouts -- recreating the L=128 tight-canvas condition via "
+                "reward. lambda=1.0 => a rollout at the canvas cap gets weight 0."
+            )
+        },
+    )
+    sd_length_target: int = field(
+        default=160,
+        metadata={
+            "help": (
+                "Token length below which the length-graded SD weight (sd_length_penalty) applies "
+                "no penalty (factor 1.0). Roughly the natural concise-answer length; GSM8K L=128 "
+                "achieves ~130 correctly, so 160 leaves a little reasoning room at L=256. Only used "
+                "when sd_length_penalty>0."
+            )
+        },
+    )
     sd_include_padding: bool = field(
         default=False,
         metadata={
@@ -333,6 +358,8 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
         sd_exclude_eos=config.sd_exclude_eos,
         sd_include_padding=config.sd_include_padding,
         sd_mc_samples=config.sd_mc_samples,
+        sd_length_penalty=config.sd_length_penalty,
+        sd_length_target=config.sd_length_target,
     )
     # trainer = SelfDistillPGTrainer(**common_kwargs)
 

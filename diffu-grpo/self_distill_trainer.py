@@ -109,6 +109,8 @@ class SelfDistillTrainer(GRPOTrainer):
         sd_exclude_eos: bool = False,
         sd_include_padding: bool = False,
         sd_mc_samples: int = 1,
+        sd_length_penalty: float = 0.0,
+        sd_length_target: int = 160,
     ):
         super().__init__(
             model=model,
@@ -166,6 +168,14 @@ class SelfDistillTrainer(GRPOTrainer):
         # recovers that per-trajectory t-coverage in a single ON-policy update (fresh data each step,
         # teacher == current model), trading generation-amortization for on-policy-ness.
         self.sd_mc_samples = max(1, int(sd_mc_samples))
+        # Length-graded SD weight (L=256 NFE fix). sd_length_penalty (lambda) grades the raw {0,2}
+        # correctness SD weight DOWN for rollouts longer than sd_length_target, linearly to
+        # (1 - lambda) at the canvas cap (floored at 0). Only active with sd_raw_rewards=true; 0.0
+        # (default) is a no-op. Keeps the raw-reward sharpening (=> low NFE) but redirects it toward
+        # short-correct rollouts, recreating the L=128 tight-canvas condition via reward. See
+        # _generate_and_score_completions for the factor.
+        self.sd_length_penalty = float(sd_length_penalty)
+        self.sd_length_target = int(sd_length_target)
 
         if self.num_iterations > 1:
             warnings.warn(
@@ -653,8 +663,31 @@ class SelfDistillTrainer(GRPOTrainer):
         correctness_rewards = correctness_rewards[process_slice]  # [bs]
         advantages = advantages[process_slice]  # [bs], signed
 
+        # ---------- Length-graded SD weight (L=256 NFE fix) ----------
+        # Under raw-reward gating (sd_raw_rewards=true) only correct rollouts train the SD loss, and
+        # when canvas >> natural answer length (GSM8K L=256) the correct rollouts skew LONG -> the
+        # self-teacher sharpens toward long canvas-filling decoding -> length ratchet + confidently-
+        # wrong collapse. This grades the raw {0,2} weight DOWN for over-long rollouts so the model
+        # sharpens toward SHORT-correct instead of any-correct -- recreating the L=128 "tight canvas"
+        # condition via reward while KEEPING the raw-reward sharpening that gives the low NFE (the
+        # mean-centered advantage path fixed accuracy but killed the sharpening -> high NFE). Factor
+        # is 1.0 up to sd_length_target, then linearly down to (1 - sd_length_penalty) at the canvas
+        # cap, floored at 0. lambda=0 (default) is byte-identical to before. Binary correctness for
+        # the accuracy metric (rewards/correctness_reward_func) is logged separately and unchanged.
+        length_factor_mean = 1.0
+        if getattr(self, "sd_length_penalty", 0.0) > 0.0 and self.sd_raw_rewards:
+            gen_len = completion_mask.size(1)
+            lengths = completion_mask.sum(dim=1).float()                      # [bs], up to first EOS
+            target = float(self.sd_length_target)
+            excess = (lengths - target).clamp(min=0.0)                        # [bs]
+            denom = max(1.0, float(gen_len) - target)
+            length_factor = (1.0 - self.sd_length_penalty * excess / denom).clamp(min=0.0)  # [bs]
+            correctness_rewards = correctness_rewards * length_factor
+            length_factor_mean = length_factor.mean().item()
+
         # ---------- Logging ----------
         mode = "eval" if self.control.should_evaluate else "train"
+        self._metrics[mode].setdefault("sd_length_factor", []).append(length_factor_mean)
         completion_length = (
             self.accelerator.gather_for_metrics(completion_mask.sum(1)).float().mean().item()
         )
