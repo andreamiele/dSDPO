@@ -19,7 +19,13 @@ MASTER_PORT=29611
 
 RUNDIR=../diffu-grpo/checkpoints/$RUN_NAME
 LLADA=GSAI-ML/LLaDA-8B-Instruct
-THRESHOLDS=(0.7 0.8 0.9 0.95 0.99)   # cheap-to-expensive spread; add 0.1-0.5 for the full grid
+
+# Per-checkpoint threshold grids (checkpoint-500 already has full coverage below 0.95, so only
+# top up the high end; checkpoint-1000 gets the full sweep).
+declare -A THRESHOLDS_BY_STEP=(
+  [500]="0.95 0.99"
+  [1000]="0.6 0.7 0.8 0.9 0.95 0.99"
+)
 
 if [ ! -d "$RUNDIR" ]; then
   echo "RUNDIR not found: $RUNDIR"; exit 1
@@ -42,7 +48,11 @@ run_eval () {  # $1=ckpt_dir  $2=ckpt_step  $3=thr
 for CKPT_DIR in "$RUNDIR"/checkpoint-*; do
   [ -d "$CKPT_DIR" ] || continue
   STEP=$(basename "$CKPT_DIR" | sed 's/checkpoint-//')
-  for THR in "${THRESHOLDS[@]}"; do
+  THRESHOLDS="${THRESHOLDS_BY_STEP[$STEP]:-}"
+  if [ -z "$THRESHOLDS" ]; then
+    echo "---- ck${STEP}: no threshold grid configured, skipping ----"; continue
+  fi
+  for THR in $THRESHOLDS; do
     run_eval "$CKPT_DIR" "$STEP" "$THR"
   done
 done
