@@ -7,9 +7,9 @@
 # contribute, wrong ones get an anti-distillation gradient) recovers the ceiling. See the yaml
 # (self_distill_fastdllm_L256_math_advantage.yaml) for the full writeup.
 #SBATCH --job-name=sd_math_L256_advantage
-#SBATCH --partition=h200
+#SBATCH --partition=a100-80g
 #SBATCH --time=3-00:00:00
-#SBATCH --qos=h200-1week
+#SBATCH --qos=a100-1day
 #SBATCH --gres=gpu:2
 #SBATCH --ntasks=1
 #SBATCH --mem=80G
