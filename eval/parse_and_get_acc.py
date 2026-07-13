@@ -382,34 +382,37 @@ def aggregate_results(directory="."):
 
         if setup_name:
             # print(f"Processing {filename}...")
-            if "gsm" in setup_name:
-                (
-                    correct,
-                    processed,
-                    detailed_results,
-                    total_effective_tokens,
-                ) = parse_gsm_answers(json_path=json_file)
-            elif "math" in setup_name:
-                (
-                    correct,
-                    processed,
-                    detailed_results,
-                    total_effective_tokens,
-                ) = parse_math_answers(json_path=json_file)
-            elif "countdown" in setup_name:
-                (
-                    correct,
-                    processed,
-                    detailed_results,
-                    total_effective_tokens,
-                ) = parse_countdown_answers(json_path=json_file)
-            elif "sudoku" in setup_name:
-                (
-                    correct,
-                    processed,
-                    detailed_results,
-                    total_effective_tokens,
-                ) = parse_sudoku_answers(json_path=json_file)
+            # Route by the DATASET, which eval.py writes as the leading token of the filename
+            # ("{dataset}_{model_name}_..._generations.json"). Do NOT substring-match setup_name:
+            # a GSM8K-trained checkpoint's run-name contains "gsm8k", so a MATH eval of it
+            # ("math_..._sd_gsm8k_...") matched "gsm" first and mis-routed to the GSM8K number
+            # parser -> 0% accuracy on MATH. The prefix token is unambiguous.
+            dataset = filename.split("_", 1)[0]
+            parser = {
+                "gsm8k": parse_gsm_answers,
+                "gsm": parse_gsm_answers,
+                "math": parse_math_answers,
+                "countdown": parse_countdown_answers,
+                "sudoku": parse_sudoku_answers,
+            }.get(dataset)
+            if parser is None:
+                # Fallback to the legacy substring routing for unexpected filenames.
+                if "gsm" in setup_name:
+                    parser = parse_gsm_answers
+                elif "math" in setup_name:
+                    parser = parse_math_answers
+                elif "countdown" in setup_name:
+                    parser = parse_countdown_answers
+                elif "sudoku" in setup_name:
+                    parser = parse_sudoku_answers
+                else:
+                    continue
+            (
+                correct,
+                processed,
+                detailed_results,
+                total_effective_tokens,
+            ) = parser(json_path=json_file)
 
             setups[setup_name]["correct"] += correct
             setups[setup_name]["processed"] += processed
