@@ -36,10 +36,11 @@ run_eval () {  # $1=thr
     --model_path "$LLADA" --output_dir "$OUT"
 }
 
-# Two thresholds as a sanity check that length is threshold-invariant (it should be -- threshold
-# only changes how many fast_dllm forward passes it takes to reach the same decoded text, not the
-# text itself); not a full accuracy/NFE grid, this is a length probe only.
-for THR in 0.8 0.9; do
+# Full grid, matching the threshold coverage of the L=512 length-graded checkpoints
+# (sd_math_fastdllm_L512_lengrade_20260713_090723_ck{500,1000}) so base@L=512 is a fair,
+# fully-comparable frontier -- not just the two length-probe points (0.8/0.9). Idempotent, so
+# re-running only fills in the new thresholds.
+for THR in 0.6 0.7 0.8 0.9 0.95 0.99; do
   run_eval "$THR"
 done
 
@@ -48,7 +49,7 @@ python3 - <<PYEOF
 import glob, statistics
 from parse_and_get_acc import parse_math_answers
 
-for thr in ["0.8", "0.9"]:
+for thr in ["0.6", "0.7", "0.8", "0.9", "0.95", "0.99"]:
     files = glob.glob(f"$OUT_ROOT/thr{thr}/*_generations.json")
     if not files:
         print(f"thr={thr}: no files found"); continue
