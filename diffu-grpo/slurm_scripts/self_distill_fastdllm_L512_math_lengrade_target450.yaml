@@ -1,0 +1,104 @@
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: math              # <-- MATH training (full Hendrycks MATH train ~7.5K via data_utils change;
+                           # disjoint from the HuggingFaceH4/MATH-500 eval -> no contamination).
+                           # NOTE: the command line in run_self_distill.sh overrides this yaml field
+                           # (HANDOFF §2 gotcha) -> the sbatch MUST `export DATASET=math`.
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+num_generations: 4
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+# LLaDAModelLM does not support gradient_checkpointing (HANDOFF §5) -- leave false. If L=512
+# OOMs on the 2 GPUs it's running on, drop per_device_train_batch_size (and raise
+# gradient_accumulation_steps to compensate) instead.
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_math_fastdllm_L512_lengrade_target450
+output_dir: checkpoints/sd_math_fastdllm_L512_lengrade_target450
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 6
+
+# Diffusion-specific -- MATH at L=512, length-graded (see sd_length_penalty below).
+max_completion_length: 512
+max_prompt_length: 256     # MATH problems run longer than GSM8K -> more room than GSM8K's 200
+block_length: 32           # -> 512/32 = 16 blocks (vs 8 at L=256)
+diffusion_steps: 512       # IGNORED under fast_dllm (the rollout step-count is data-dependent;
+                           # set equal to the canvas only for consistency, dead config otherwise)
+generation_batch_size: 8
+remasking: fast_dllm       # <-- confidence-threshold rollout decoding during training
+sd_train_threshold: 0.9
+sd_per_rollout_t: false
+sd_robust_correctness: false  # GSM8K-only flag (env var for the gsm8k correctness func); inert for math
+sd_exclude_eos: false
+sd_include_padding: false
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.04
+epsilon: 0.5
+num_iterations: 4
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
+sd_raw_rewards: true
+
+sd_teacher_reg: none
+sd_teacher_mix: 0.05           # inert when sd_teacher_reg: none
+sd_divergence: jsd
+sd_jsd_beta: 0.5
+
+# L=512 NFE fix, same mechanism as the GSM8K L=256 fix (l256-nfe-fix branch, RESULTS.md): keeps
+# sd_raw_rewards: true (so SD sharpening -> low NFE is preserved), but down-weights over-long
+# correct rollouts as SD teachers so the sharpening targets SHORT-correct decoding instead of
+# any-correct/canvas-filling. Factor = max(0, 1 - lambda*(len - target)/(canvas - target)); at
+# the L=512 cap a rollout gets weight (1-lambda).
+#
+# target=450: the LOOSE bracket end of a 300/450 sweep around the target=400 run
+# (self_distill_fastdllm_L512_math_lengrade.yaml). Ground-truth coverage at 450 is ~89.4%
+# (vs 87.8% at 400) -- grades down slightly less of the distribution. Motivation: target=400's
+# ck500 already showed the earliest sign of over-sharpening by ck1000 (dominated by ck500 across
+# the whole NFE/accuracy frontier); a looser target is expected to slow that down and widen the
+# usable checkpoint window, at the cost of somewhat less aggressive NFE compression early on. This
+# is currently the RECOMMENDED direction to test if only one of {300, 450} can be run.
+sd_length_penalty: 1.0
+sd_length_target: 450
