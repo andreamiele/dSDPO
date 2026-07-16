@@ -17,6 +17,8 @@
 #   ./run_math_L256_rawreward_ng8_eval.sh [gpu_id,gpu_id]
 set -e
 cd "$(dirname "$0")"
+export HF_HUB_OFFLINE=1  # model is already cached locally -- skip the huggingface.co HEAD check
+                          # that hangs/retries on slow network links
 
 RUN_NAME=sd_math_fastdllm_L256_rawreward_ng8_17596996
 GPU_LIST=${1:-0,1}
