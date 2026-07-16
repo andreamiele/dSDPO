@@ -8,10 +8,12 @@
 # Split into its own script (separate from the advantage_ng8 run) so the two evals can be
 # launched at the same time, e.g. on different GPU pairs / different machines.
 #
-# Evals checkpoints 500/1000 specifically, full 0.6-0.99 threshold grid, gen_length=256
-# (canvas-matched, same as #2/187566). Local run (torchrun on N GPUs). Idempotent (skips a thr
-# dir that already has *_generations.json). Run this on whichever machine actually holds the
-# checkpoints -- copy diffu-grpo/checkpoints/<run_name> over first if it's on a different server.
+# Evals checkpoints 500/1000 specifically, full 0.6-0.99 threshold grid, gen_length=512 --
+# cross-canvas eval, same as #11/#12 (run_math_L256_advantage_evalL512.sh): the model is trained
+# at L=256 but given more room at inference time. Output dir suffix is _L512eval_ck<step> to
+# match that convention. Local run (torchrun on N GPUs). Idempotent (skips a thr dir that already
+# has *_generations.json). Run this on whichever machine actually holds the checkpoints -- copy
+# diffu-grpo/checkpoints/<run_name> over first if it's on a different server.
 #
 # Usage:
 #   ./run_math_L256_rawreward_ng8_eval.sh [gpu_id,gpu_id]
@@ -38,14 +40,14 @@ fi
 
 run_eval () {  # $1=ckpt_dir  $2=ckpt_step  $3=thr
   local CKPT="$1" STEP="$2" THR="$3"
-  local OUT="eval_results/fastdllm_math/${RUN_NAME}_ck${STEP}/thr${THR}"
+  local OUT="eval_results/fastdllm_math/${RUN_NAME}_L512eval_ck${STEP}/thr${THR}"
   mkdir -p "$OUT"
   if ls "$OUT"/*_generations.json >/dev/null 2>&1; then
     echo "---- ck${STEP} thr=${THR} already done, skipping ----"; return 0
   fi
-  echo "================ MATH-500 | ${RUN_NAME} ck${STEP} | thr=${THR} | L=256 raw reward ng=8 ================"
+  echo "================ MATH-500 | ${RUN_NAME} ck${STEP} | thr=${THR} | trained L=256, eval L=512, raw reward ng=8 ================"
   CUDA_VISIBLE_DEVICES=$GPU_LIST torchrun --nproc_per_node $NUM_GPUS --master_port $MASTER_PORT eval.py \
-    --dataset math --batch_size 8 --gen_length 256 --block_length 32 \
+    --dataset math --batch_size 4 --gen_length 512 --block_length 32 \
     --remasking fast_dllm --threshold "$THR" \
     --model_path "$LLADA" --checkpoint_path "$CKPT" --output_dir "$OUT"
 }
@@ -66,7 +68,7 @@ import glob, json
 import numpy as np
 from parse_and_get_acc import aggregate_results
 
-for d in sorted(glob.glob("eval_results/fastdllm_math/${RUN_NAME}_ck*/thr*")):
+for d in sorted(glob.glob("eval_results/fastdllm_math/${RUN_NAME}_L512eval_ck*/thr*")):
     files = glob.glob(f"{d}/*_generations.json")
     if not files:
         continue
