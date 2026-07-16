@@ -26,7 +26,7 @@ OUT_ROOT=eval_results/fastdllm_math/base_L512_probe
 run_eval () {  # $1=thr
   local THR="$1" OUT="$OUT_ROOT/thr$1"
   mkdir -p "$OUT"
-  if ls "$OUT"/*_generations.json >/dev/null 2>&1; then
+  if [ "$(ls "$OUT"/*_generations.json 2>/dev/null | wc -l)" -eq "$NUM_GPUS" ]; then
     echo "---- thr=$THR already done, skipping ----"; return 0
   fi
   echo "================ MATH-500 | base | thr=$THR | L=512 length probe ================"

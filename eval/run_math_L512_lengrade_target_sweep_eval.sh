@@ -31,7 +31,7 @@ run_eval () {  # $1=run_name  $2=ckpt_dir  $3=ckpt_step  $4=thr
   local RUN_NAME="$1" CKPT="$2" STEP="$3" THR="$4"
   local OUT="eval_results/fastdllm_math/${RUN_NAME}_ck${STEP}/thr${THR}"
   mkdir -p "$OUT"
-  if ls "$OUT"/*_generations.json >/dev/null 2>&1; then
+  if [ "$(ls "$OUT"/*_generations.json 2>/dev/null | wc -l)" -eq "$NUM_GPUS" ]; then
     echo "---- ${RUN_NAME} ck${STEP} thr=${THR} already done, skipping ----"; return 0
   fi
   echo "================ MATH-500 | ${RUN_NAME} ck${STEP} | thr=${THR} | L=512 ================"
