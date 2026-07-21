@@ -8,12 +8,13 @@
 # caveat about trust-region's one prior (failed, but for an unrelated reason) GSM8K run.
 #
 # Trust-region adds one extra forward per diffusion step during generation (LoRA adapter disabled)
-# -> rollouts run ~2x slower than #4. Expect fewer steps to complete in one 23h submission; check
-# progress and resubmit with resume_from_checkpoint: true in the yaml if more steps are needed.
+# -> rollouts run ~2x slower than #4. The first submission (job 17766029) only had a 23h/1day
+# budget and didn't finish -- bumped to 3 days here (2026-07-21). If still not enough, resubmit
+# with resume_from_checkpoint: true in the yaml to continue from the last checkpoint.
 #SBATCH --job-name=sd_math_L256_rawreward_ng8_trustregion
 #SBATCH --partition=a100-80g
-#SBATCH --time=23:00:00
-#SBATCH --qos=a100-1day
+#SBATCH --time=3-00:00:00
+#SBATCH --qos=a100-1week
 #SBATCH --gres=gpu:2
 #SBATCH --ntasks=1
 #SBATCH --mem=80G
