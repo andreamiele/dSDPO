@@ -85,7 +85,7 @@ def get_countdown_questions(split="train") -> Dataset:
             "prompt": [
                 {
                     "role": "user",
-                    "content": f"{SYSTEM_PROMPT}\nUsing only the numbers {x['nums']}, create an arithmetic expression that evaluates to exactly {x['target']}. You must use all numbers from the list, and each number must be used exactly once. You may use the operations +, -, *, and / as needed. After reasoning, provide only your final expression inside <answer></answer> tags without including an equals sign or the target number. For example, if the numbers are [2, 3, 4] and the target is 5, a valid answer is: <answer>\n2*4-3\n</answer>",
+                    "content": f"{SYSTEM_PROMPT}\nUsing only the numbers {x['nums']}, create an arithmetic expression that evaluates to exactly {x['target']}. Use every number exactly once. Use +, -, *, and / as needed. Put only the final expression inside <answer></answer> tags.",
                 },
             ],
             "target": x["target"],

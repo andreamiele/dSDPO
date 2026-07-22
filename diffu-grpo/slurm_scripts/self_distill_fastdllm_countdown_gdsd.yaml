@@ -1,0 +1,85 @@
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: diffusion-reasoning/gdsd_countdown_llada  # full FT checkpoint, not a LoRA adapter -- LoRA below is a fresh adapter on top of it
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: countdown
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+# num_generations == per_device_train_batch_size (=4): each device batch is ONE
+# prompt x 4 generations, so no cross-prompt padding during LLaDA generation.
+# generation_batch_size (8) >= per-device batch (4) => fast_dllm runs as ONE
+# generation sub-batch (required: it shares a single denoising schedule).
+num_generations: 4
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_countdown_gdsd_fastdllm_2gpu
+output_dir: checkpoints/sd_countdown_gdsd_fastdllm_2gpu
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 6
+
+# Diffusion-specific
+max_completion_length: 128   # countdown answers are a single short equation + reasoning;
+                              # start here (vs 256 for gsm8k) and check completion_length metric
+max_prompt_length: 200
+block_length: 32
+diffusion_steps: 128
+generation_batch_size: 8
+remasking: fast_dllm
+sd_train_threshold: 0.9
+sd_per_rollout_t: false
+sd_robust_correctness: false  # only read by gsm8k's correctness_reward_func; no effect on countdown
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.0  # vanilla SD run: no policy-vs-reference KL trust region, isolating whether plain
+           # self-distillation sharpening compresses NFE without a correctness regression
+epsilon: 0.5
+num_iterations: 4
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
+sd_raw_rewards: true
+
+sd_teacher_reg: none
+sd_teacher_mix: 0.05
+sd_divergence: jsd
+sd_jsd_beta: 0.5
