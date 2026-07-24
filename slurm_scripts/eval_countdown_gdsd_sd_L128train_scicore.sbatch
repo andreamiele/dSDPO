@@ -36,8 +36,10 @@ conda activate d1
 
 ARTIFACT_DIR=/scicore/home/rothvo/xu0005/dSDPO
 export HF_HOME="$ARTIFACT_DIR/hf_cache"
-export HF_HUB_OFFLINE=1  # LLaDA / gdsd_countdown_llada already cached from training -- skip the
-                          # huggingface.co HEAD check that can hang on slow network links
+# NOTE: no HF_HUB_OFFLINE here -- unlike GSAI-ML/LLaDA-8B-Instruct (already cached from prior
+# training jobs), diffusion-reasoning/gdsd_countdown_llada is a new model for this eval and hasn't
+# been downloaded into this cache yet. Let this job fetch it once; it'll be cached under $HF_HOME
+# for all subsequent runs.
 
 # Overridable via env, same as the script's own defaults.
 RUN_NAME=${RUN_NAME:-sd_countdown_gdsd_fastdllm_20260723_212503}
