@@ -41,6 +41,12 @@ export HF_HOME="$ARTIFACT_DIR/hf_cache"
 # been downloaded into this cache yet. Let this job fetch it once; it'll be cached under $HF_HOME
 # for all subsequent runs.
 
+# Diagnostic: a prior run segfaulted (exitcode -11) right after model load, with no Python
+# traceback -- a raw SIGSEGV happens in native/compiled code, so Python's own error handling can't
+# report where. faulthandler prints the C-level stack at the crash point if it happens again
+# (silent/no-op otherwise), pointing at whether it's flash-attention, NCCL, or something else.
+export PYTHONFAULTHANDLER=1
+
 # Overridable via env, same as the script's own defaults. GPU_LIST is only used for its comma
 # COUNT here (must match --gres=gpu:2 above) -- the script itself detects $SLURM_JOB_ID and skips
 # pinning CUDA_VISIBLE_DEVICES under SLURM, inheriting the scheduler's own GPU allocation instead
