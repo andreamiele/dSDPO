@@ -9,6 +9,11 @@
 # left off (same pattern as the countdown GDSD eval).
 #SBATCH --job-name=eval_code_sd_L256train_humaneval
 #SBATCH --partition=a100
+#SBATCH --exclude=sgc02  # job 18336059 crashed here: nvidia-smi showed both GPUs idle
+                         # (116MiB/40960MiB, 0% util, Default mode) yet PyTorch's CUDA init
+                         # ("torch.Tensor.to") still failed with "device(s) busy or unavailable" --
+                         # looks like a node-specific CUDA/driver fault, not resource contention.
+                         # Remove this line if/once the node is confirmed fixed.
 #SBATCH --time=23:00:00
 #SBATCH --qos=a100-1day
 #SBATCH --gres=gpu:2
