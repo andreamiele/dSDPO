@@ -1,0 +1,46 @@
+#!/bin/bash
+# Runs eval/run_countdown_gdsd_sd_ckpt_L128train_eval.sh on scicore (for when you can't run the
+# local-GPU version): fast_dllm threshold sweep (checkpoints 500/1000/1500 x canvases 128/256/512
+# x thresholds 0.5-0.99 = up to 63 combos) for the L=128-trained countdown GDSD SD checkpoints.
+#
+# PRECONDITION: the eval script resolves checkpoints as a path RELATIVE to the eval/ directory
+# (../diffu-grpo/checkpoints/$RUN_NAME), so checkpoint-500/1000/1500 must already exist under
+# ~/dSDPO/diffu-grpo/checkpoints/$RUN_NAME on scicore. If this run was trained locally (matching
+# its own header comment: self_distill_fastdllm_countdown_gdsd_local.sh), copy it over first, e.g.:
+#   rsync -avz /path/to/local/diffu-grpo/checkpoints/<RUN_NAME> \
+#     scicore:~/dSDPO/diffu-grpo/checkpoints/
+#
+# Idempotent: the script skips any thr dir that already has NUM_GPUS *_generations.json files, so
+# if this hits the walltime before finishing all combos, just resubmit the same sbatch -- it picks
+# up where it left off (same pattern already used for the ng8-trust-region MATH eval resubmission).
+#SBATCH --job-name=eval_countdown_gdsd_sd_L128train
+#SBATCH --partition=a100
+#SBATCH --time=23:00:00
+#SBATCH --qos=a100-1day
+#SBATCH --gres=gpu:2
+#SBATCH --ntasks=1
+#SBATCH --mem=80G
+#SBATCH --cpus-per-task=16
+#SBATCH --output=%x_%j.out
+#SBATCH --error=%x_%j.err
+#SBATCH --mail-type=BEGIN,END,FAIL
+#SBATCH --mail-user=shijian.xu@unibas.ch
+
+module load CUDA/13.3
+nvcc --version
+
+cd ~/dSDPO/eval
+
+source $(conda info --base)/etc/profile.d/conda.sh
+conda activate d1
+
+ARTIFACT_DIR=/scicore/home/rothvo/xu0005/dSDPO
+export HF_HOME="$ARTIFACT_DIR/hf_cache"
+export HF_HUB_OFFLINE=1  # LLaDA / gdsd_countdown_llada already cached from training -- skip the
+                          # huggingface.co HEAD check that can hang on slow network links
+
+# Overridable via env, same as the script's own defaults.
+RUN_NAME=${RUN_NAME:-sd_countdown_gdsd_fastdllm_20260723_212503}
+GPU_LIST=${GPU_LIST:-0,1}
+
+bash run_countdown_gdsd_sd_ckpt_L128train_eval.sh "$RUN_NAME" "$GPU_LIST"
