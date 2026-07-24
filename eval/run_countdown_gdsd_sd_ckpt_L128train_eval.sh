@@ -2,24 +2,32 @@
 # fast_dllm threshold sweep for self-distilled LoRA checkpoints from the countdown GDSD SD run
 # (diffu-grpo/slurm_scripts/self_distill_fastdllm_countdown_gdsd.yaml /
 # self_distill_fastdllm_countdown_gdsd_local.sh), evaluated on top of the SAME base checkpoint
-# (diffusion-reasoning/gdsd_countdown_llada) the LoRA adapter was trained from. Same thresholds
-# and L=128/block=32 as run_countdown_gdsd_baseline_eval.sh so the two are directly comparable
-# in eval/plots_fastdllm_countdown.ipynb (load("<run_tag>") + frontier(...)).
+# (diffusion-reasoning/gdsd_countdown_llada) the LoRA adapter was trained from.
+#
+# Cross-canvas: each checkpoint is evaluated separately at gen_length 128, 256, AND 512
+# (block_length=32 throughout -- 4/8/16 blocks respectively), same as
+# run_countdown_gdsd_sd_ckpt_L256_eval.sh does for the L=256-trained run. This run
+# (sd_countdown_gdsd_fastdllm_20260723_212503) was trained at L=128, so the 256/512 runs test
+# whether it generalizes to a longer canvas than it saw in training, not just its native length.
+# Output dirs are kept separate per canvas (..._ck<step>_L<canvas>/thr<thr>/) so none of the
+# three collide, and are directly comparable to the same-named series in
+# eval/plots_fastdllm_countdown.ipynb.
 #
 # Usage:
 #   ./run_countdown_gdsd_sd_ckpt_eval.sh [run_name] [gpu_id,gpu_id]
-# Defaults to sd_countdown_gdsd_fastdllm_20260722_161140 and GPUs 0,1.
+# Defaults to sd_countdown_gdsd_fastdllm_20260723_212503 and GPUs 0,1.
 set -e
 cd "$(dirname "$0")"
 
-RUN_NAME=${1:-sd_countdown_gdsd_fastdllm_20260722_161140}
+RUN_NAME=${1:-sd_countdown_gdsd_fastdllm_20260723_212503}
 GPU_LIST=${2:-0,1}
 NUM_GPUS=$(( $(grep -o "," <<< "$GPU_LIST" | wc -l) + 1 ))
 MASTER_PORT=29714
 
 RUNDIR=../diffu-grpo/checkpoints/$RUN_NAME
 MODEL=diffusion-reasoning/gdsd_countdown_llada
-CHECKPOINTS=(1000)  # add 1000/1500/... here as later checkpoints land
+CHECKPOINTS=(500 1000 1500)  # extend as later checkpoints land
+CANVASES=(128 256 512)
 THRESHOLDS=(0.5 0.6 0.7 0.8 0.9 0.95 0.99)
 
 if [ ! -d "$RUNDIR" ]; then
@@ -28,16 +36,16 @@ if [ ! -d "$RUNDIR" ]; then
   exit 1
 fi
 
-run_eval () {  # $1=ckpt_dir  $2=ckpt_step  $3=thr
-  local CKPT="$1" STEP="$2" THR="$3"
-  local OUT="eval_results/fastdllm_countdown/${RUN_NAME}_ck${STEP}/thr${THR}"
+run_eval () {  # $1=ckpt_dir  $2=ckpt_step  $3=canvas  $4=thr
+  local CKPT="$1" STEP="$2" CANVAS="$3" THR="$4"
+  local OUT="eval_results/fastdllm_countdown/${RUN_NAME}_ck${STEP}_L${CANVAS}/thr${THR}"
   mkdir -p "$OUT"
   if [ "$(ls "$OUT"/*_generations.json 2>/dev/null | wc -l)" -eq "$NUM_GPUS" ]; then
-    echo "---- ck${STEP} thr=${THR} already done, skipping ----"; return 0
+    echo "---- ck${STEP} L=${CANVAS} thr=${THR} already done, skipping ----"; return 0
   fi
-  echo "================ Countdown | ${RUN_NAME} ck${STEP} | thr=${THR} | L=128 ================"
+  echo "================ Countdown | ${RUN_NAME} ck${STEP} | thr=${THR} | L=${CANVAS} ================"
   CUDA_VISIBLE_DEVICES=$GPU_LIST torchrun --nproc_per_node $NUM_GPUS --master_port $MASTER_PORT eval.py \
-    --dataset countdown --batch_size 8 --gen_length 128 --block_length 32 \
+    --dataset countdown --batch_size 8 --gen_length "$CANVAS" --block_length 32 \
     --remasking fast_dllm --threshold "$THR" \
     --model_path "$MODEL" --checkpoint_path "$CKPT" --output_dir "$OUT"
 }
@@ -47,8 +55,10 @@ for STEP in "${CHECKPOINTS[@]}"; do
   if [ ! -d "$CKPT_DIR" ]; then
     echo "---- checkpoint-$STEP not found under $RUNDIR, skipping ----"; continue
   fi
-  for THR in "${THRESHOLDS[@]}"; do
-    run_eval "$CKPT_DIR" "$STEP" "$THR"
+  for CANVAS in "${CANVASES[@]}"; do
+    for THR in "${THRESHOLDS[@]}"; do
+      run_eval "$CKPT_DIR" "$STEP" "$CANVAS" "$THR"
+    done
   done
 done
 
@@ -58,7 +68,7 @@ import glob, json
 import numpy as np
 from parse_and_get_acc import aggregate_results
 
-for d in sorted(glob.glob("eval_results/fastdllm_countdown/${RUN_NAME}_ck*/thr*")):
+for d in sorted(glob.glob("eval_results/fastdllm_countdown/${RUN_NAME}_ck*_L*/thr*")):
     files = glob.glob(f"{d}/*_generations.json")
     if not files:
         continue
