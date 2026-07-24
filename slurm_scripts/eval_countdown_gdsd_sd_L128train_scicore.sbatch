@@ -41,7 +41,10 @@ export HF_HOME="$ARTIFACT_DIR/hf_cache"
 # been downloaded into this cache yet. Let this job fetch it once; it'll be cached under $HF_HOME
 # for all subsequent runs.
 
-# Overridable via env, same as the script's own defaults.
+# Overridable via env, same as the script's own defaults. GPU_LIST is only used for its comma
+# COUNT here (must match --gres=gpu:2 above) -- the script itself detects $SLURM_JOB_ID and skips
+# pinning CUDA_VISIBLE_DEVICES under SLURM, inheriting the scheduler's own GPU allocation instead
+# (same convention as slurm_scripts/eval_dparallel_sweep.sbatch).
 RUN_NAME=${RUN_NAME:-sd_countdown_gdsd_fastdllm_20260723_212503}
 GPU_LIST=${GPU_LIST:-0,1}
 

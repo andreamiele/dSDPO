@@ -24,6 +24,17 @@ GPU_LIST=${2:-0,1}
 NUM_GPUS=$(( $(grep -o "," <<< "$GPU_LIST" | wc -l) + 1 ))
 MASTER_PORT=29714
 
+# Only pin CUDA_VISIBLE_DEVICES for local workstation runs, where you're manually picking free
+# GPU ids. Under SLURM, --gres=gpu already restricts/manages this job's GPU visibility -- clobbering
+# it with a hardcoded/passed-in device list can point the job at GPUs allocated to someone else's
+# job (same convention as slurm_scripts/eval_dparallel_sweep.sbatch, which sets no
+# CUDA_VISIBLE_DEVICES at all). $GPU_LIST is still used for NUM_GPUS's count either way.
+if [ -n "$SLURM_JOB_ID" ]; then
+  CVD_ASSIGN=()
+else
+  CVD_ASSIGN=("CUDA_VISIBLE_DEVICES=$GPU_LIST")
+fi
+
 RUNDIR=../diffu-grpo/checkpoints/$RUN_NAME
 MODEL=diffusion-reasoning/gdsd_countdown_llada
 CHECKPOINTS=(500 1000 1500)  # extend as later checkpoints land
@@ -44,7 +55,7 @@ run_eval () {  # $1=ckpt_dir  $2=ckpt_step  $3=canvas  $4=thr
     echo "---- ck${STEP} L=${CANVAS} thr=${THR} already done, skipping ----"; return 0
   fi
   echo "================ Countdown | ${RUN_NAME} ck${STEP} | thr=${THR} | L=${CANVAS} ================"
-  CUDA_VISIBLE_DEVICES=$GPU_LIST torchrun --nproc_per_node $NUM_GPUS --master_port $MASTER_PORT eval.py \
+  "${CVD_ASSIGN[@]}" torchrun --nproc_per_node $NUM_GPUS --master_port $MASTER_PORT eval.py \
     --dataset countdown --batch_size 8 --gen_length "$CANVAS" --block_length 32 \
     --remasking fast_dllm --threshold "$THR" \
     --model_path "$MODEL" --checkpoint_path "$CKPT" --output_dir "$OUT"
