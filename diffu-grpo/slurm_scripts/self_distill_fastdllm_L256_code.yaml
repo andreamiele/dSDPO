@@ -17,10 +17,19 @@ dataset: code              # <-- KodCode-Light-RL-10K (data_utils.get_code_quest
                            # training-only code dataset already wired for GRPO (code_base.sbatch)
                            # and for SD (self_distill_train.py: dataset=="code" -> reward_functions
                            # = [xmlcount_reward_func, coding_reward_func]). HumanEval (164 problems,
-                           # test-only split, no train split) is NOT used for training -- it stays a
-                           # held-out eval benchmark, evaluated via eval/human_eval.py, exactly
+                           # test-only split, no train split) and MBPP (sanitized test split, 257
+                           # problems) are NOT used for training -- both stay held-out eval
+                           # benchmarks, evaluated via eval/human_eval.py and eval/mbpp.py, exactly
                            # mirroring how MATH-500 is held out from the Hendrycks MATH train set
-                           # elsewhere in this roster, and mirroring GDSD's own code/HumanEval split.
+                           # elsewhere in this roster.
+                           # NOTE: KodCode is NOT what GDSD itself trains on -- GDSD's own code
+                           # recipe (../GDSD/scripts/run_gdsd_llada_code.sh) loads a local JSONL via
+                           # get_code_questions(dataset_path=...) built from AceCode-87K
+                           # (TIGER-Lab/AceCode-87K; their reward sandbox gdsd/utils/local_sandbox.py
+                           # is adapted from the AceCoder repo). Only max_prompt_length=400 below is
+                           # actually cross-checked against GDSD's script -- the training dataset
+                           # itself (KodCode here vs. AceCode-87K there) is NOT matched, so this
+                           # checkpoint is not a like-for-like reproduction of GDSD's code result.
 seed: 42
 bf16: true
 
