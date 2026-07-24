@@ -35,11 +35,12 @@ conda activate d1
 
 ARTIFACT_DIR=/scicore/home/rothvo/xu0005/dSDPO
 export HF_HOME="$ARTIFACT_DIR/hf_cache"
-# Safe to force offline here (unlike the countdown/gdsd_countdown_llada eval): this exact
-# checkpoint was ITSELF trained on scicore from GSAI-ML/LLaDA-8B-Instruct under this same
-# HF_HOME (dsdpo_fast_sd_code_L256.sbatch, job 18139361), so the base model is definitely already
-# cached here -- skips the huggingface.co HEAD check that can hang on slow network links.
-export HF_HUB_OFFLINE=1
+# NOTE: no HF_HUB_OFFLINE here. The base MODEL (GSAI-ML/LLaDA-8B-Instruct) is definitely already
+# cached (this checkpoint was itself trained from it under this same HF_HOME), but eval.py also
+# has to download the openai/openai_humaneval DATASET from the Hub -- a separate resource that has
+# never been fetched on scicore before (this eval path had never completed a run until now). A
+# prior attempt with HF_HUB_OFFLINE=1 here failed with "ConnectionError: ... OfflineModeIsEnabled"
+# on exactly that dataset load. Let this job fetch it once; it'll be cached under $HF_HOME after.
 
 # Diagnostic: this job's own view of its GPU allocation, before doing anything else with it.
 # Prints once, to the top of the .out file -- checking whether devices show as free/occupied and
