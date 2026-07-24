@@ -36,4 +36,14 @@ export HF_HOME="$ARTIFACT_DIR/hf_cache"
 # cached here -- skips the huggingface.co HEAD check that can hang on slow network links.
 export HF_HUB_OFFLINE=1
 
+# Diagnostic: this job's own view of its GPU allocation, before doing anything else with it.
+# Prints once, to the top of the .out file -- checking whether devices show as free/occupied and
+# how many are actually visible, instead of guessing further about the "device(s) busy or
+# unavailable" crash from the last two attempts.
+echo "==== GPU diagnostic ===="
+echo "SLURM_JOB_ID=$SLURM_JOB_ID  SLURM_JOB_NODELIST=$SLURM_JOB_NODELIST  SLURM_GPUS_ON_NODE=${SLURM_GPUS_ON_NODE:-<unset>}"
+echo "CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-<unset>}"
+nvidia-smi --query-gpu=index,uuid,memory.used,memory.total,compute_mode,utilization.gpu --format=csv
+echo "========================"
+
 bash run_code_sd_ckpt_L256train_eval.sh "${GPU_LIST:-0,1}"
