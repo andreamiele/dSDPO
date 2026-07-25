@@ -41,9 +41,10 @@ else
 fi
 
 MODEL=GSAI-ML/LLaDA-8B-Instruct
-CHECKPOINTS=(500 1000 1500)  # extend as later checkpoints land -- same set as
+# CHECKPOINTS=(500 1000 1500)  # extend as later checkpoints land -- same set as
                               # run_code_sd_ckpt_L256train_eval.sh, evaluating the identical
                               # checkpoints on the second benchmark
+CHECKPOINTS=(2000 2500)
 CANVASES=(128 256 512)
 THRESHOLDS=(0.5 0.6 0.7 0.8 0.9 0.95 0.99)
 
