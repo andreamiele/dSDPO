@@ -28,6 +28,11 @@ fi
 CANVASES=(128 256 512)
 TAUS=(0.3 0.5 0.7 1.0)
 
+# Pre-fetch the model as a SINGLE process before the multi-rank torchrun sweep below -- see the
+# race-condition note in run_gsm8k_dparallel_confidence_eval.sh. No-op if already cached.
+echo "==== pre-fetching $MODEL (single process) ===="
+python3 -c "from huggingface_hub import snapshot_download; snapshot_download('$MODEL')"
+
 run_eval () {  # $1=canvas  $2=tau
   local CANVAS="$1" TAU="$2"
   local RUN_TAG="mbpp_dparallel_entropy_L${CANVAS}"

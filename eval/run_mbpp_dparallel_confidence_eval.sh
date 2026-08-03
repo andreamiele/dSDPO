@@ -37,6 +37,11 @@ fi
 CANVASES=(128 256 512)
 THRESHOLDS=(0.5 0.6 0.7 0.8 0.9 0.95 0.99)
 
+# Pre-fetch the model as a SINGLE process before the multi-rank torchrun sweep below -- see the
+# race-condition note in run_gsm8k_dparallel_confidence_eval.sh. No-op if already cached.
+echo "==== pre-fetching $MODEL (single process) ===="
+python3 -c "from huggingface_hub import snapshot_download; snapshot_download('$MODEL')"
+
 run_eval () {  # $1=canvas  $2=thr
   local CANVAS="$1" THR="$2"
   local RUN_TAG="mbpp_dparallel_L${CANVAS}"
