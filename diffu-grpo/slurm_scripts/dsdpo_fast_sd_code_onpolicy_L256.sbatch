@@ -6,18 +6,18 @@
 # the only variable. See the yaml (self_distill_fastdllm_L256_code_onpolicy.yaml) for the full
 # motivation/writeup, including the num_train_epochs=4 step-budget-matching arithmetic.
 #
-# OOM risk: this exact combo (num_iterations=1 + sd_mc_samples=4) previously OOM'd on 48GB cards
-# at the smaller L=128 canvas (HANDOFF.md §5, job 188339, unfinished/unresolved) --
-# gradient_checkpointing is NOT available as a mitigation (LLaDAModelLM doesn't support it).
-# We're on 80GB cards at L=256 here -- more headroom, but longer sequences than that failed
-# attempt, so this is NOT a confirmed-safe config. PYTORCH_CUDA_ALLOC_CONF below is one of the
-# HANDOFF-listed fallbacks, set proactively since it has no downside; if it still OOMs, drop
-# sd_mc_samples to 2 or per_device_train_batch_size to 2 in the yaml. Recommend a short
-# max_steps smoke test before trusting the multi-day walltime budget below.
+# OOM: this exact combo (num_iterations=1 + sd_mc_samples=4) previously OOM'd on 48GB cards at
+# the smaller L=128 canvas (HANDOFF.md §5, job 188339, unfinished/unresolved) --
+# gradient_checkpointing is NOT available as a mitigation (LLaDAModelLM doesn't support it). It
+# was then CONFIRMED to also OOM on an 80GB A100 at this L=256 config (torch.OutOfMemoryError
+# during backward, ~78/79.25 GiB genuinely allocated -- a real capacity ceiling, not the
+# fragmentation pattern PYTORCH_CUDA_ALLOC_CONF fixes). Rather than lower sd_mc_samples (which
+# would weaken the on-policy ablation this config exists to run), moved to the h200 partition
+# (141GB/GPU) instead -- sd_mc_samples stays at 4 in the yaml, unchanged science.
 #SBATCH --job-name=sd_code_L256_onpolicy
-#SBATCH --partition=a100-80g
+#SBATCH --partition=h200
 #SBATCH --time=4-00:00:00
-#SBATCH --qos=a100-1week
+#SBATCH --qos=h200-1week
 #SBATCH --gres=gpu:2
 #SBATCH --ntasks=1
 #SBATCH --mem=80G
@@ -46,6 +46,15 @@ export WANDB_PROJECT=huggingface   # same wandb project as the other runs, so th
 # One of the HANDOFF-documented OOM fallbacks for sd_mc_samples=4's ~4x SD-forward activation
 # memory (K forward graphs held until backward) -- set proactively, no downside if unneeded.
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+
+# Silences the (harmless) "huggingface/tokenizers: ... forked, after parallelism has already
+# been used" warning. reward_func.py's coding_reward_func forks a multiprocessing.Process per
+# unit-test assertion per completion to sandbox-execute it -- present in every code-task run, but
+# num_iterations=1 here means generation+reward-scoring (and therefore this fork burst) runs
+# every optimizer step instead of every 4th, so it fires ~4x more often than the naive run and
+# floods the log. Purely cosmetic: tokenizers is correctly disabling its own internal threading
+# to stay fork-safe, not failing.
+export TOKENIZERS_PARALLELISM=false
 
 export DATASET=code
 export CONFIG=slurm_scripts/self_distill_fastdllm_L256_code_onpolicy.yaml
