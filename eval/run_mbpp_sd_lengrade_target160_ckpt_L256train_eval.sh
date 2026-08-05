@@ -40,7 +40,7 @@ else
 fi
 
 MODEL=GSAI-ML/LLaDA-8B-Instruct
-CHECKPOINTS=(500 1000 1500 2000)  # all checkpoints on disk as of this writing;
+CHECKPOINTS=(1000 1500 2000 2500)  # all checkpoints on disk as of this writing;
                                                      # extend as later ones land
 CANVASES=(128 256 512)
 THRESHOLDS=(0.5 0.6 0.7 0.8 0.9 0.95 0.99)
