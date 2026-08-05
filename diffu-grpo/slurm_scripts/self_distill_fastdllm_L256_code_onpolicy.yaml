@@ -1,0 +1,118 @@
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: code              # <-- KodCode-Light-RL-10K, same as self_distill_fastdllm_L256_code.yaml
+                           # (the naive run this is the ON-POLICY control for). NOTE: the command
+                           # line in run_self_distill.sh overrides this yaml field (HANDOFF §2
+                           # gotcha) -> the sbatch MUST `export DATASET=code`.
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+num_generations: 4
+# num_iterations=1 means generation runs EVERY optimizer step (no 4x reuse-amortization) -> 1
+# epoch over the 9000-problem KodCode split is only 1125 steps (vs 4500 for the naive run's 1
+# epoch at num_iterations=4). Epochs bumped to 4 here so the TOTAL step budget matches the naive
+# run exactly (9000*4*1/32 * 4 == 9000*4*4/32 * 1 == 4500 steps) -> ck500/ck1000/.../ck2500 land
+# at the identical global_step on both runs, isolating on-policy-vs-off-policy as the only
+# variable. Same idea as the GSM8K on-policy control (self_distill_fastdllm_L128robust_onpolicy.
+# yaml), which bumped num_train_epochs=6 for the same reason (there without doing the exact-match
+# arithmetic; here it's set to land on the same total step count as the naive code run).
+num_train_epochs: 4
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+# LLaDAModelLM does NOT support gradient_checkpointing (HANDOFF §5: "Attempted fix (enable
+# gradient_checkpointing) fails: ValueError: LLaDAModelLM does not support gradient checkpointing").
+# Do NOT set this to true -- it will not absorb sd_mc_samples=4's ~4x SD-forward activation memory
+# the way it might on another architecture; it will just crash immediately. If this OOMs, the
+# HANDOFF-documented fallbacks are: drop sd_mc_samples to 2, drop per_device_train_batch_size to 2,
+# or rely on PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True (set in the sbatch below).
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_code_fastdllm_L256_onpolicy
+output_dir: checkpoints/sd_code_fastdllm_L256_onpolicy
+
+save_steps: 250
+save_strategy: steps
+save_total_limit: 11
+
+# Diffusion-specific -- IDENTICAL to self_distill_fastdllm_L256_code.yaml (naive code run) except
+# num_iterations (4 -> 1) and sd_mc_samples (added, 4), and num_train_epochs (see above). No
+# length-grading, no other changes -- isolates on-policy + multi-t vs the naive run's off-policy
+# data-reuse, everything else held fixed. Same convention as the GSM8K on-policy control
+# (self_distill_fastdllm_L128robust_onpolicy.yaml vs 186911).
+max_completion_length: 256   # same canvas as the naive code checkpoints already evaluated on
+                              # MBPP/HumanEval (sd_code_fastdllm_L256_naive_18139361)
+max_prompt_length: 400       # matches GDSD's own code training script, same as the naive config
+block_length: 32             # -> 256/32 = 8 blocks
+diffusion_steps: 256          # IGNORED under fast_dllm (data-dependent rollout step-count)
+generation_batch_size: 8
+remasking: fast_dllm
+sd_train_threshold: 0.9
+sd_per_rollout_t: false
+sd_robust_correctness: false  # gsm8k-only flag; inert for code
+sd_exclude_eos: false
+sd_include_padding: false
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.0                    # pure naive SD: no policy-vs-reference KL trust region, matching
+                              # the naive code baseline exactly (byte-identical no-op either way)
+epsilon: 0.5
+num_iterations: 1          # <-- ON-policy: one gradient step per generation (vs 4 in the naive run)
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
+sd_mc_samples: 4               # <-- average 4 MC t-draws/update, recovering the same per-trajectory
+                                # t-coverage the naive run gets "for free" via num_iterations=4's
+                                # reuse -- but on-policy, in one step. ~4x SD-forward activation
+                                # memory (K forward graphs held until backward) -- WATCH FOR OOM,
+                                # this exact combo (num_iterations=1 + sd_mc_samples=4) previously
+                                # OOM'd on 48GB cards at the smaller L=128 canvas (HANDOFF §5,
+                                # job 188339, unfinished). We're on 80GB cards at L=256 here, which
+                                # cuts both ways (more headroom, but longer sequences) -- NOT
+                                # confirmed to fit. Recommend a short max_steps smoke test before
+                                # committing the full multi-day walltime budget below.
+sd_raw_rewards: true
+
+sd_teacher_reg: none          # pure naive SD: no SDPO-style trust-region teacher regularization
+sd_teacher_mix: 0.05
+sd_divergence: jsd            # NOTE: still JSD, not the literal KL in the SDPO trajectory-loss
+                               # formula -- num_iterations/sd_mc_samples don't touch this knob.
+                               # Set to "kl" separately if literal formula-matching on this axis
+                               # matters too; left at jsd here to change only what this config's
+                               # name says it changes (on-policy + multi-t).
+sd_jsd_beta: 0.5
