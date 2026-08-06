@@ -30,11 +30,13 @@ class GSM8KDataset(torch.utils.data.Dataset):
         add_reasoning=True,
         system_prompt=GSM_SYSTEM_PROMPT,
         subsample=-1,
+        output_dir=None,
     ):
         self.tokenizer = tokenizer
         self.num_examples = num_examples
         self.add_reasoning = add_reasoning
         self.system_prompt = system_prompt
+        self.output_dir = output_dir
         self.load_test_dataset()
         self.create_few_shot_prompt()
 

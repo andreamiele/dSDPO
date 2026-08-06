@@ -47,8 +47,6 @@ if is_peft_available():
 RewardFunc = Union[str, PreTrainedModel, Callable[[list, list], list[float]]]
 
 # Number of top-K logits to cache per position for the commitment softmax.
-# Full vocab (e.g. 1e5) costs ~200 MB/rollout in bf16.
-# Top-32 costs ~13 MB/rollout with negligible signal loss (paper Section 4).
 DEFAULT_TOP_K_CACHE = 32
 
 
@@ -138,14 +136,16 @@ class SelfDistillTrainer(GRPOTrainer):
             )
         self.sd_teacher_reg = sd_teacher_reg
         self.sd_teacher_mix = sd_teacher_mix
+
         # Confidence threshold for fast_dllm rollout decoding (args.remasking == "fast_dllm").
-        # Ignored for low_confidence/random. Greedy rollouts => sampled-token confidence == max.
         self.sd_train_threshold = sd_train_threshold
+
         # Per-rollout valid-step t-sampling for the SD loss. Only active for fast_dllm (the
         # adaptive decoder whose rollout-speed variance causes the dilution). False => current
         # uniform t ~ U[0,T) (byte-identical to before); the dead-fraction diagnostic is logged
         # for fast_dllm runs regardless so the dilution is observable before flipping this on.
         self.sd_per_rollout_t = sd_per_rollout_t
+
         # Exclude the first-EOS position from the SD loss (completion_mask: < eos_idx instead of
         # <= eos_idx). The EOS prediction (after </answer>) is near-deterministic => a sharp,
         # consistent self-teacher; distilling it actively sharpens the model's stopping
@@ -841,31 +841,39 @@ class SelfDistillTrainer(GRPOTrainer):
 
         if self.sd_use_mc:
             step_losses = []
+            step_policy_kls = []
             for _ in range(self.sd_mc_samples):
                 t_sampled = _draw_t()
-                step_losses.append(self._sd_loss_at_step(
+                step_loss, step_policy_kl = self._sd_loss_at_step(
                     model, trajectory_states, commit_softmax_values, commit_softmax_indices,
                     commit_steps, completion_mask, sd_weights, prompt_len, t_sampled,
                     steps_per_block, block_length, self.sd_raw_rewards, block_of_step,
-                ))
+                )
+                step_losses.append(step_loss)
+                step_policy_kls.append(step_policy_kl)
             # Mean over the K draws -> E_t[loss_t]. No T scaling: optimizing the mean per-step KL
             # (identical gradient direction to the sum; numerically stable, lr-tunable without
             # T-dependent blowup, T can be 128+). The K forward graphs are held until backward
             # -> ~K x SD-forward activation memory.
             loss = torch.stack(step_losses).mean()
+            policy_kl_mean = torch.stack(step_policy_kls).mean()
         else:
             # Full sum over all t (expensive, for ablation only)
             # Sum over all steps (no MC) — O(T) forwards with gradients
             total_loss = torch.tensor(0.0, device=device, requires_grad=True)
+            total_policy_kl = torch.tensor(0.0, device=device)
             for t_val in range(T):
                 t_vec = torch.full((bs,), t_val, device=device)
-                total_loss = total_loss + self._sd_loss_at_step(
+                step_loss, step_policy_kl = self._sd_loss_at_step(
                     model, trajectory_states, commit_softmax_values, commit_softmax_indices,
                     commit_steps, completion_mask, sd_weights, prompt_len, t_vec,
                     steps_per_block, block_length, self.sd_raw_rewards, block_of_step,
                 )
+                total_loss = total_loss + step_loss
+                total_policy_kl = total_policy_kl + step_policy_kl
             # loss = total_loss
             loss = total_loss / T  # Average over steps to keep scale consistent
+            policy_kl_mean = total_policy_kl / T
 
         # --- Logging ---
         mode = "eval" if self.control.should_evaluate else "train"
@@ -880,6 +888,12 @@ class SelfDistillTrainer(GRPOTrainer):
             # fast_dllm rollout-speed variance dilutes the loss. Logged even when sd_per_rollout_t
             # is off, so you can see the dilution before deciding to enable the per-rollout sampler.
             self._metrics[mode].setdefault("sd_dead_rollout_frac", []).append(dead_frac)
+        # Unweighted KL(student policy || frozen reference), mean over still-masked completion
+        # positions -- the policy-level trust region (self.beta), independent of sd_teacher_reg.
+        # 0.0 when beta == 0.0 (feature off).
+        self._metrics[mode].setdefault("sd_policy_kl", []).append(
+            self.accelerator.gather_for_metrics(policy_kl_mean.detach()).mean().item()
+        )
 
         return loss
 
@@ -929,9 +943,13 @@ class SelfDistillTrainer(GRPOTrainer):
         block_length: int,      # tokens per block
         raw_rewards: bool = True,  # True: weights are raw correctness; False: signed advantages
         block_of_step: torch.Tensor = None,  # [T] per-step block index (required for fast_dllm)
-    ) -> torch.Tensor:
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """
         Compute the self-distillation KL loss for per-sample sampled steps t.
+
+        Returns (loss, policy_kl_raw): loss is the SD divergence term plus the beta-weighted
+        policy-vs-reference KL (backward target); policy_kl_raw is the unweighted KL(student||ref)
+        mean, exposed separately for logging (0.0 when beta == 0.0).
 
         trajectory_states[t[b], b] is the state y^{t+1} in paper notation — the state
         BEFORE denoising step t[b] runs (i.e. position i is still masked if commit_steps[b,i] > t[b]).
@@ -957,6 +975,45 @@ class SelfDistillTrainer(GRPOTrainer):
         completion_logits = logits[:, prompt_len:, :].float()  # [bs, gen_len, vocab]
         student_log_softmax = F.log_softmax(completion_logits, dim=-1)  # [bs, gen_len, vocab]
 
+        # Within-completion mask: normally up to first EOS (post-answer padding excluded). With
+        # sd_include_padding, distill the WHOLE canvas (content + EOS + pad/EOT) so the "stop here"
+        # gradient is injected at post-answer positions that masking otherwise drops -- counters
+        # the length-ratcheting asymmetry (only matters when canvas > answer, i.e. L>=256).
+        in_completion = (
+            torch.ones_like(commit_steps, dtype=torch.bool)
+            if self.sd_include_padding else completion_mask.bool()
+        )
+
+        # --- Policy-level KL-to-reference regularization (standard GRPO `beta`; inert until now
+        # since compute_loss is fully custom and never referenced self.beta -- every existing
+        # yaml already sets beta: 0.04 but it had no effect). Unlike sd_teacher_reg, which only
+        # regularizes the cached SD distillation target, this constrains the actual policy
+        # distribution -- the same distribution sampling/commit-confidence are computed from
+        # during rollout -- to stay close (in KL) to the frozen init model. Scope is every
+        # still-masked completion position at this state, with no teacher-availability
+        # requirement, so it contributes gradient even on MC draws where valid_mask ends up
+        # empty (e.g. confident/finished rollouts that would otherwise be a "dead" zero-gradient
+        # draw -- see sd_dead_rollout_frac). beta=0.0 is a byte-identical no-op (no reference
+        # forward, same as before this change).
+        policy_kl_contrib = student_log_softmax.sum() * 0.0  # zero, DDP-safe default (beta-weighted)
+        policy_kl_raw = policy_kl_contrib.detach()  # unweighted KL(student||ref), for logging only
+        if self.beta != 0.0:
+            with torch.no_grad(), self.accelerator.unwrap_model(model).disable_adapter():
+                ref_logits = model(state).logits  # [bs, seq_len, vocab]
+            ref_log_softmax = F.log_softmax(
+                ref_logits[:, prompt_len:, :].float(), dim=-1
+            )  # [bs, gen_len, vocab]
+            student_probs_full = student_log_softmax.exp()
+            kl_per_position = (
+                student_probs_full * (student_log_softmax - ref_log_softmax)
+            ).sum(dim=-1)  # [bs, gen_len], KL(student || ref)
+            still_masked = state[:, prompt_len:] == self.args.mask_id  # [bs, gen_len]
+            policy_mask = still_masked & in_completion
+            num_policy = policy_mask.float().sum().clamp(min=1.0)
+            policy_kl_mean = (kl_per_position * policy_mask.float()).sum() / num_policy
+            policy_kl_contrib = policy_kl_contrib + self.beta * policy_kl_mean
+            policy_kl_raw = policy_kl_mean.detach()
+
         # Which block does each sampled step t belong to? With a recorded per-step block map
         # this is exact for both fixed-step and fast_dllm (variable steps/block); without it
         # (older cached batches) fall back to the fixed-step division.
@@ -971,14 +1028,6 @@ class SelfDistillTrainer(GRPOTrainer):
         # Restrict to positions in the same block as t: avoids cross-block context mismatch
         same_block = (pos_block.unsqueeze(0) == t_block.unsqueeze(1))  # [bs, gen_len]
 
-        # Within-completion mask: normally up to first EOS (post-answer padding excluded). With
-        # sd_include_padding, distill the WHOLE canvas (content + EOS + pad/EOT) so the "stop here"
-        # gradient is injected at post-answer positions that masking otherwise drops -- counters
-        # the length-ratcheting asymmetry (only matters when canvas > answer, i.e. L>=256).
-        in_completion = (
-            torch.ones_like(commit_steps, dtype=torch.bool)
-            if self.sd_include_padding else completion_mask.bool()
-        )
         # Valid positions: masked at this step, teacher available, same block as t
         valid_mask = (
             (commit_steps > t.unsqueeze(1))  # [bs,1] broadcast: still masked at t[b]
@@ -991,7 +1040,7 @@ class SelfDistillTrainer(GRPOTrainer):
             # Must stay in the computation graph so DDP can all-reduce zero gradients.
             # A disconnected tensor here causes one rank to skip backward while the
             # other computes real gradients, hanging the NCCL ALLREDUCE indefinitely.
-            return student_log_softmax.sum() * 0.0
+            return policy_kl_contrib, policy_kl_raw
 
         # --- Teacher distribution on the teacher's top-K support ---
         # Self-teacher p_i^com (cached commitment softmax), top-K approximation. The
@@ -1043,4 +1092,4 @@ class SelfDistillTrainer(GRPOTrainer):
         num_valid = contrib_mask.float().sum().clamp(min=1.0)
         loss = div_masked.sum() / num_valid
 
-        return loss
+        return loss + policy_kl_contrib, policy_kl_raw

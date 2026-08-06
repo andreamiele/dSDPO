@@ -1,0 +1,97 @@
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: math              # <-- MATH training (full Hendrycks MATH train ~7.5K via data_utils change;
+                           # disjoint from the HuggingFaceH4/MATH-500 eval -> no contamination)
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+num_generations: 4
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_math_fastdllm_L256_rawreward_ng4_klreg
+output_dir: checkpoints/sd_math_fastdllm_L256_rawreward_ng4_klreg
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 6
+
+# Diffusion-specific -- IDENTICAL yaml to 187566's recipe (self_distill_fastdllm_L256_math.yaml:
+# fast_dllm thr0.9, JSD, sd_teacher_reg=none, sd_raw_rewards, ng=4). The single variable here is NOT
+# in this file -- it's in self_distill_trainer.py. `beta: 0.04` was already set in 187566's yaml too,
+# but was DEAD CODE: compute_loss is a full override of GRPOTrainer's and never referenced self.beta,
+# so no policy-level regularization was ever applied to any run so far (trust-region regularizes only
+# the cached SD *target*, not the policy). This run uses the updated trainer where _sd_loss_at_step
+# adds beta * KL(student_policy || frozen_init, disable_adapter()) directly to the loss -- a real
+# GRPO-style trust region on the actual generation policy (same distribution sampling/commit-
+# confidence are computed from), independent of and complementary to sd_teacher_reg. Applies even on
+# MC draws where the SD loss's valid_mask is empty (partially offsets sd_dead_rollout_frac dilution
+# too). Logged as `sd_policy_kl` (unweighted KL, separate from the beta-weighted loss contribution).
+# sd_teacher_reg stays "none" -- trust-region NOT enabled here, this isolates the KL-reg effect.
+# Single-variable A/B against 187566 (#1): everything else (ng=4, no-TR, raw-reward, canvas=256) is
+# identical; only the code-level beta wiring differs. Cheap relative to trust-region: one extra
+# no-grad forward per MC sample (sd_mc_samples, default 1) during backward, not per diffusion step
+# during generation -- should run at roughly #1's original speed, no OOM risk expected.
+max_completion_length: 256
+max_prompt_length: 256     # MATH problems run longer than GSM8K -> a bit more room than the 200 for GSM8K
+block_length: 32           # -> 256/32 = 8 blocks
+diffusion_steps: 256       # IGNORED under fast_dllm (data-dependent rollout step-count)
+generation_batch_size: 8
+remasking: fast_dllm
+sd_train_threshold: 0.9
+sd_per_rollout_t: false
+sd_robust_correctness: false  # GSM8K-only flag (env var for the gsm8k correctness func); inert for math
+sd_exclude_eos: false
+sd_include_padding: false
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.04                 # NOW ACTIVE (see comment above) -- policy KL-to-reference coefficient
+epsilon: 0.5
+num_iterations: 4
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
+sd_raw_rewards: true
+
+sd_teacher_reg: none        # trust-region NOT enabled -- see comment above
+sd_teacher_mix: 0.05
+sd_divergence: jsd
+sd_jsd_beta: 0.5
