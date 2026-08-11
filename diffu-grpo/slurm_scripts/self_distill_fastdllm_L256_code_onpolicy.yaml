@@ -66,7 +66,7 @@ output_dir: checkpoints/sd_code_fastdllm_L256_onpolicy
 
 save_steps: 250
 save_strategy: steps
-save_total_limit: 11
+save_total_limit: 30
 
 # Diffusion-specific -- IDENTICAL to self_distill_fastdllm_L256_code.yaml (naive code run) except
 # num_iterations (4 -> 1) and sd_mc_samples (added, 4), and num_train_epochs (see above). No

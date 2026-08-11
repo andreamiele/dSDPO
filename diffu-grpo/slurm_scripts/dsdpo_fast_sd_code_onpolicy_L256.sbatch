@@ -60,4 +60,14 @@ export DATASET=code
 export CONFIG=slurm_scripts/self_distill_fastdllm_L256_code_onpolicy.yaml
 export RUN_PREFIX=sd_code_fastdllm_L256_onpolicy
 
+# REQUIRED, do not drop: run_self_distill.sh unconditionally passes `--num_iterations $NUM_ITER`
+# on the accelerate launch command line, and that cmdline flag OVERRIDES the yaml's
+# num_iterations: 1 (NUM_ITER defaults to 4 if unset). Without this export, the job silently
+# trains OFF-policy (num_iterations=4) despite the yaml and job name saying otherwise --
+# confirmed this exact bug in dsdpo_fast_sd_code_onpolicy_L256.sbatch (missing this export;
+# its checkpoints turned out to have num_iterations=4, max_steps=18000 instead of the intended
+# 4500, i.e. never actually ran on-policy). Do NOT copy that script's env-var block without
+# also adding this line.
+export NUM_ITER=1
+
 bash run_self_distill.sh

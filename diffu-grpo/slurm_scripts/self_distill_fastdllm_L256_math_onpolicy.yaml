@@ -1,0 +1,124 @@
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: math              # <-- MATH training (full Hendrycks MATH train ~7.5K via data_utils change;
+                           # disjoint from the HuggingFaceH4/MATH-500 eval -> no contamination), same
+                           # as self_distill_fastdllm_L256_math.yaml (job 187566, the run this is the
+                           # ON-POLICY control for). NOTE: the command line in run_self_distill.sh
+                           # overrides this yaml field (see the sbatch's NUM_ITER comment for the
+                           # analogous, actually-load-bearing gotcha on num_iterations) -> the sbatch
+                           # MUST still `export DATASET=math`.
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+num_generations: 4
+# num_iterations=1 means generation runs EVERY optimizer step (no 4x reuse-amortization). To reach
+# the SAME total step budget as the naive run (num_train_epochs=1, num_iterations=4 -> product=4),
+# num_train_epochs is bumped to 4 here (num_train_epochs=4, num_iterations=1 -> product=4) so
+# ck500/ck1000/.../ck3000 land at the identical global_step on both runs, isolating on-policy-vs-
+# off-policy as the only variable -- same convention as the GSM8K
+# (self_distill_fastdllm_L128robust_onpolicy.yaml) and code (self_distill_fastdllm_L256_code_onpolicy.
+# yaml) on-policy controls.
+num_train_epochs: 4
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+# LLaDAModelLM does NOT support gradient_checkpointing (HANDOFF §5 / the code on-policy yaml's
+# finding: enabling it does not absorb sd_mc_samples=4's ~4x SD-forward activation memory, it just
+# crashes immediately -- ValueError: LLaDAModelLM does not support gradient checkpointing). Do NOT
+# set this to true. NOTE: self_distill_fastdllm_L128robust_onpolicy.yaml (the GSM8K on-policy
+# control) sets gradient_checkpointing: true and its header comment claims this worked -- that predates
+# the code on-policy config's OOM investigation and is not trusted here; its much smaller canvas
+# (max_completion_length=128, max_prompt_length=200 vs 256+256 here) may simply not have hit the
+# code path that crashes, not proof gradient_checkpointing genuinely works. If this run OOMs, the
+# documented fallbacks are: drop sd_mc_samples to 2, drop per_device_train_batch_size to 2, or move
+# to the h200 partition (see sbatch) the way the code on-policy run did.
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_math_fastdllm_L256_onpolicy
+output_dir: checkpoints/sd_math_fastdllm_L256_onpolicy
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 10
+
+# Diffusion-specific -- IDENTICAL to self_distill_fastdllm_L256_math.yaml (187566, the naive L=256
+# canvas-matched raw-reward MATH run) except num_iterations (4 -> 1), sd_mc_samples (added, 4), and
+# num_train_epochs (see above). No length-grading, no other changes -- isolates on-policy + multi-t
+# vs the naive run's off-policy data-reuse, everything else held fixed. Same convention as the
+# GSM8K and code on-policy controls.
+max_completion_length: 256
+max_prompt_length: 256     # MATH problems run longer than GSM8K -> matches 187566's canvas exactly
+block_length: 32           # -> 256/32 = 8 blocks
+diffusion_steps: 256       # IGNORED under fast_dllm (data-dependent rollout step-count)
+generation_batch_size: 8
+remasking: fast_dllm
+sd_train_threshold: 0.9
+sd_per_rollout_t: false
+sd_robust_correctness: false  # GSM8K-only flag (env var for the gsm8k correctness func); inert for math
+sd_exclude_eos: false
+sd_include_padding: false
+random_masking: true
+p_mask_prompt: 0.15
+# beta=0.0 here, NOT 187566's 0.04 -- 187566's own results predate the 2026-07-22 fix that made
+# `beta` (GRPO KL-to-reference) load-bearing in self_distill_trainer.py (project memory headline
+# point 12): at the time 187566 ran, `beta: 0.04` was silently dead code, so its checkpoints were
+# effectively trained with beta=0.0. Copying `beta: 0.04` verbatim into this yaml would now
+# actually activate the KL regularizer (since the trainer code has since been fixed), introducing
+# a SECOND confound (on-policy AND a new active trust-region term) on top of the one this config
+# exists to isolate. Setting beta=0.0 explicitly keeps the comparison against 187566's actual
+# historical behavior clean -- change this deliberately, not by accident, if the KL regularizer is
+# ever wanted here too.
+beta: 0.0
+epsilon: 0.5
+num_iterations: 1          # <-- ON-policy: one gradient step per generation (vs 4 in 187566). NOTE:
+                            # this field alone is NOT sufficient -- run_self_distill.sh's cmdline
+                            # --num_iterations flag overrides it; the sbatch MUST `export NUM_ITER=1`
+                            # (see that file's comment -- the code on-policy sbatch got this wrong).
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
+sd_mc_samples: 4               # <-- average 4 MC t-draws/update, recovering the same per-trajectory
+                                # t-coverage 187566 gets "for free" via num_iterations=4's reuse --
+                                # but on-policy, in one step. ~4x SD-forward activation memory (K
+                                # forward graphs held until backward) -- see sbatch OOM notes.
+sd_raw_rewards: true
+
+sd_teacher_reg: none
+sd_teacher_mix: 0.05
+sd_divergence: jsd
+sd_jsd_beta: 0.5
