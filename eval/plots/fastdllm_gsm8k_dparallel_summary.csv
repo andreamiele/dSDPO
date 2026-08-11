@@ -1,0 +1,8 @@
+canvas,series,decoder,best_threshold,NFE,accuracy_%
+128,dParallel,confidence,0.9,24.1,68.76
+128,dParallel,entropy (native),0.3,29.8,69.14
+256,dParallel,confidence,0.95,42.5,81.05
+256,dParallel,entropy (native),0.3,41.3,80.52
+256,raw LLaDA-8B-Instruct (baseline),confidence,0.95,97.0,81.05
+512,dParallel,confidence,0.95,56.0,81.8
+512,dParallel,entropy (native),0.3,54.6,80.59
