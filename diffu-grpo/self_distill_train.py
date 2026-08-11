@@ -124,7 +124,11 @@ class SelfDistillConfig(DiffuGRPOConfig):
                 "lerp(ref, student, sd_teacher_mix) = (1-mix)*p_init + mix*p_student, using the "
                 "frozen initial model (LoRA adapter disabled). Keeps the teacher sharp and "
                 "anchored to init so it cannot drift with the student into collapse. "
-                "Adds one extra forward per diffusion step during generation."
+                "'ema': cache the teacher evaluated at the slow EMA weights theta' (updated "
+                "theta' <- (1-sd_teacher_mix)*theta' + sd_teacher_mix*theta after each optimizer "
+                "step) -- the variant SDPO's MAIN experiments use; an approximate trust region "
+                "around init without an explicit ref forward. Both non-'none' modes add one "
+                "extra forward per diffusion step during generation."
             )
         },
     )
@@ -133,9 +137,11 @@ class SelfDistillConfig(DiffuGRPOConfig):
         metadata={
             "help": (
                 "Trust-region mixing coefficient (SDPO mix_coef / teacher_update_rate). "
-                "teacher_logits = (1 - sd_teacher_mix) * ref_logits + sd_teacher_mix * student_logits. "
+                "For 'trust-region': teacher_logits = (1 - sd_teacher_mix) * ref_logits + "
+                "sd_teacher_mix * student_logits. For 'ema': the EMA rate, theta' <- "
+                "(1 - sd_teacher_mix) * theta' + sd_teacher_mix * theta per step. "
                 "Small (e.g. 0.05) => teacher ~ frozen init model (strong anchor); "
-                "1.0 => raw self-teacher. Only used when sd_teacher_reg='trust-region'."
+                "1.0 => raw self-teacher. Used when sd_teacher_reg in ('trust-region','ema')."
             )
         },
     )
@@ -369,7 +375,9 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
             f"({config.num_iterations})."
         )
 
-    trainer.train()
+    # resume_from_checkpoint is a TrainingArguments field but Trainer.train() only resumes when
+    # it is passed explicitly. false (default) => fresh run; a checkpoint dir path => resume.
+    trainer.train(resume_from_checkpoint=config.resume_from_checkpoint or None)
 
 
 if __name__ == "__main__":

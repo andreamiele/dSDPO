@@ -1,0 +1,132 @@
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: math              # <-- MATH training (full Hendrycks MATH train ~7.5K via data_utils change;
+                           # disjoint from the HuggingFaceH4/MATH-500 eval -> no contamination).
+                           # NOTE: the command line in run_self_distill.sh overrides this yaml field
+                           # (HANDOFF §2 gotcha) -> the sbatch MUST `export DATASET=math`.
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+# num_generations == per_device_train_batch_size (=8): each device batch is ONE prompt x 8
+# generations, so no cross-prompt padding during LLaDA generation. generation_batch_size (8) >=
+# per-device batch (8) => fast_dllm still runs as ONE generation sub-batch (required: it shares a
+# single denoising schedule). gradient_accumulation_steps unchanged (4) vs the ng=4 baseline
+# (self_distill_fastdllm_L256_math.yaml, run 187566) -- same number of distinct prompts per
+# optimizer step, only "generations per prompt" changes.
+num_generations: 8
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 8
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_math_fastdllm_L256_rawreward_ng8_ema
+output_dir: checkpoints/sd_math_fastdllm_L256_rawreward_ng8_ema
+
+save_steps: 250            # denser than the usual 500 -- checkpoint-instability lesson from the
+                           # canvas-only run (ck500 42.8% -> ck1000 36.0% in one interval): need to
+                           # see the curve shape, not just two widely-spaced samples. Doubly useful
+                           # here since the whole point is to see whether the ck500->ck1000-style
+                           # compression-without-accuracy drift (memory headline points 7/8) is
+                           # slowed down by the teacher regularization.
+save_strategy: steps
+save_total_limit: 20       # raised 8->20 so early ckpts (ck250..ck1000, the over-sharpening
+                           # window) are NOT pruned when the run continues past step ~2000
+
+# Diffusion-specific -- EXACT copy of self_distill_fastdllm_L256_math_rawreward_ng8.yaml (run
+# sd_math_fastdllm_L256_rawreward_ng8_17596996, roster #4) with ONE change: sd_teacher_reg
+# none -> trust-region. Every other field (num_generations=8, batch sizes, sd_raw_rewards=true,
+# sd_train_threshold, sd_divergence, etc.) is unchanged -- a clean single-variable A/B.
+#
+# Motivation (2026-07-17): #4 and every other raw-reward run tested (187566, canvas-only,
+# rawreward_ng8) shows a consistent pattern -- more training steps compress NFE further but do NOT
+# improve (and often hurt) accuracy (e.g. rawreward_ng8 ck1000 sits at lower NFE than ck500 at
+# every matched threshold, but is also lower accuracy at every threshold except 0.99 where they
+# converge; 187566 ck3000 is more compressed than ck2000 at the same ~32% ceiling). Mechanistic
+# read: sd_teacher_reg=none means the SD teacher is the model's own commitment softmax, which
+# drifts with the student over training -> progressive self-sharpening with nothing anchoring it
+# back. sd_teacher_reg=trust-region (SDPO arXiv:2601.20802 §2.3) caches, during generation, a
+# teacher that is lerp(frozen_init_logits, student_logits, sd_teacher_mix) instead of the raw
+# self-teacher -- anchors the distillation TARGET to the frozen init model so it cannot drift into
+# collapse. Adds one extra forward per diffusion step during generation (LoRA adapter disabled),
+# so rollouts run ~2x slower -- budget accordingly (fewer steps will complete per submission at the
+# same walltime; resume_from_checkpoint if more steps are needed than one 23h window covers).
+#
+# IMPORTANT CAVEAT (checked before building this): trust-region was tried exactly once before,
+# on GSM8K (self_distill_fastdllm_L256_trustregion.yaml, dataset=gsm8k, different cluster/user,
+# no local checkpoint) -- it did NOT fix that run's L=256 canvas-mismatch problem (effective
+# length collapsed to ~227 tokens for every problem regardless of difficulty). But
+# results_l256_nfe_fix/RESULTS.md diagnoses that failure as a SELECTION-BIAS problem specific to
+# canvas >> natural-answer-length regimes (raw reward only distills CORRECT rollouts, and when the
+# canvas is much looser than the task needs, correct rollouts skew toward filling the canvas --
+# trust-region only changes the distillation TARGET for whichever rollout got selected, it doesn't
+# touch which rollouts get selected, so it couldn't have fixed that). MATH's natural completion
+# length (~403-410 tokens, see memory headline point 8) does not put L=256 or L=512 in that
+# "canvas >> natural length" regime the way GSM8K's L=256 was -- so the GSM8K failure doesn't
+# obviously transfer here. This run tests whether trust-region helps when the failure mode is
+# progressive self-teacher drift (this repo's diagnosis of the MATH raw-reward pattern) rather
+# than rollout-selection bias (GSM8K's diagnosed cause).
+max_completion_length: 256
+max_prompt_length: 256
+block_length: 32           # -> 256/32 = 8 blocks
+diffusion_steps: 256       # IGNORED under fast_dllm (data-dependent rollout step-count)
+generation_batch_size: 8
+remasking: fast_dllm
+sd_train_threshold: 0.9
+sd_per_rollout_t: false
+sd_robust_correctness: false  # GSM8K-only flag (env var for the gsm8k correctness func); inert for math
+sd_exclude_eos: false
+sd_include_padding: false
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.04
+epsilon: 0.5
+num_iterations: 4
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
+sd_raw_rewards: true       # <-- raw-reward (unchanged vs #4)
+
+# Trust-region teacher (SDPO arXiv:2601.20802 §2.3, ported from lasgroup/SDPO). The cached teacher
+# is lerp(frozen_init, student, mix) = (1-mix)*ref + mix*student in logit space -> anchored to the
+# base model so it cannot drift with the student into over-sharpening. mix=0.05 matches both the
+# released lasgroup/SDPO actor.yaml default and the one prior (GSM8K) trust-region run in this repo.
+sd_teacher_reg: ema            # SDPO EMA teacher: theta<-(1-mix)theta+mix*theta_student per step (SDPO main variant)
+sd_teacher_mix: 0.05
+sd_divergence: jsd
+sd_jsd_beta: 0.5

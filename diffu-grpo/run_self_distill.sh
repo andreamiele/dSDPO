@@ -17,8 +17,12 @@ NUM_ITER=${NUM_ITER:-4} # inner updates per generation; env-overridable (cmdline
 # (delta = single node ivi-cn033) don't collide on the distributed comm port.
 MASTER_PORT=$(( 10000 + (${SLURM_JOB_ID:-0} % 20000) ))
 
+# Accelerate config is env-overridable (default = 2-GPU). Set ACCEL_CONFIG=accelerate_1gpu.yaml
+# for single-GPU runs (e.g. CUDA_VISIBLE_DEVICES=6).
+ACCEL_CONFIG=${ACCEL_CONFIG:-accelerate_2gpu.yaml}
+
 accelerate launch \
-    --config_file accelerate_2gpu.yaml \
+    --config_file ${ACCEL_CONFIG} \
     --main_process_port ${MASTER_PORT} self_distill_train.py \
     --config $CONFIG \
     --model_path $MODEL_PATH \

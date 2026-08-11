@@ -19,6 +19,7 @@ Monte Carlo (MC) variant:
 
 import numpy as np
 import warnings
+import contextlib
 from typing import Any, Callable, Optional, Union
 
 import torch
@@ -48,6 +49,19 @@ RewardFunc = Union[str, PreTrainedModel, Callable[[list, list], list[float]]]
 
 # Number of top-K logits to cache per position for the commitment softmax.
 DEFAULT_TOP_K_CACHE = 32
+
+
+class _EMATeacherCallback(TrainerCallback):
+    """Updates the SDPO EMA teacher weights theta' after each optimizer step.
+    on_step_end fires after the optimizer/scheduler step, matching the SDPO update index
+    theta'_k = (1-mix)*theta'_{k-1} + mix*theta_k."""
+
+    def __init__(self, trainer):
+        self._trainer = trainer
+
+    def on_step_end(self, args, state, control, **kwargs):
+        self._trainer._update_ema()
+        return control
 
 
 class SelfDistillTrainer(GRPOTrainer):
@@ -130,12 +144,25 @@ class SelfDistillTrainer(GRPOTrainer):
             raise ValueError(f"sd_divergence must be 'kl' or 'jsd', got {sd_divergence!r}")
         self.sd_divergence = sd_divergence
         self.sd_jsd_beta = sd_jsd_beta
-        if sd_teacher_reg not in ("none", "trust-region"):
+        if sd_teacher_reg not in ("none", "trust-region", "ema"):
             raise ValueError(
-                f"sd_teacher_reg must be 'none' or 'trust-region', got {sd_teacher_reg!r}"
+                f"sd_teacher_reg must be 'none', 'trust-region' or 'ema', got {sd_teacher_reg!r}"
             )
         self.sd_teacher_reg = sd_teacher_reg
         self.sd_teacher_mix = sd_teacher_mix
+
+        # SDPO EMA-teacher (arXiv:2601.20802 §2.3, the "EMA" alternative to the explicit
+        # trust-region and the variant SDPO's *main* experiments use). Maintains a slow copy
+        # theta' of the trainable (LoRA) params, updated after each optimizer step as
+        #   theta'_k = (1 - mix) * theta'_{k-1} + mix * theta_k
+        # (mix == sd_teacher_mix, e.g. 0.05). The cached distillation teacher is then the model
+        # evaluated at theta' (weights swapped in for one extra forward per diffusion step), which
+        # provably approximates a KL trust region around the initial teacher without an explicit
+        # ref forward or interpolation. theta'_0 = theta_0 (LoRA delta ~ 0 at init => teacher_0 ~
+        # base), so it starts anchored to init and drifts toward the student at rate mix.
+        self._ema_state: dict[str, torch.Tensor] = {}
+        if self.sd_teacher_reg == "ema":
+            self.add_callback(_EMATeacherCallback(self))
 
         # Confidence threshold for fast_dllm rollout decoding (args.remasking == "fast_dllm").
         self.sd_train_threshold = sd_train_threshold
@@ -184,6 +211,53 @@ class SelfDistillTrainer(GRPOTrainer):
                 "Consider num_iterations=1 (optionally with sd_mc_samples>1 to keep the "
                 "per-trajectory t-coverage) for cleaner on-policy semantics."
             )
+
+    # ------------------------------------------------------------------
+    # SDPO EMA-teacher helpers (sd_teacher_reg == "ema").
+    # ------------------------------------------------------------------
+
+    def _ensure_ema(self, model):
+        """Lazily initialize the EMA state theta' = theta_0 from the current trainable
+        (LoRA) params. Called before the first teacher forward so step-0's teacher uses the
+        initial weights (LoRA delta ~ 0 => ~ base model)."""
+        if self._ema_state:
+            return
+        unwrapped = self.accelerator.unwrap_model(model)
+        for n, p in unwrapped.named_parameters():
+            if p.requires_grad:
+                self._ema_state[n] = p.detach().float().clone()
+
+    @torch.no_grad()
+    def _update_ema(self):
+        """theta'_k = (1 - mix) * theta'_{k-1} + mix * theta_k. Called on_step_end (after the
+        optimizer step) via _EMATeacherCallback."""
+        a = float(self.sd_teacher_mix)
+        unwrapped = self.accelerator.unwrap_model(self.model)
+        for n, p in unwrapped.named_parameters():
+            if not p.requires_grad:
+                continue
+            src = p.detach().float()
+            if n not in self._ema_state:
+                self._ema_state[n] = src.clone()
+            else:
+                self._ema_state[n].mul_(1.0 - a).add_(src, alpha=a)
+
+    @contextlib.contextmanager
+    def _ema_teacher_weights(self, model):
+        """Temporarily swap the EMA weights theta' into the model for one teacher forward,
+        then restore the student weights. Safe under no_grad (generation is)."""
+        unwrapped = self.accelerator.unwrap_model(model)
+        saved = {}
+        try:
+            for n, p in unwrapped.named_parameters():
+                if n in self._ema_state:
+                    saved[n] = p.data
+                    p.data = self._ema_state[n].to(device=p.device, dtype=p.dtype)
+            yield
+        finally:
+            for n, p in unwrapped.named_parameters():
+                if n in saved:
+                    p.data = saved[n]
 
     # ------------------------------------------------------------------
     # Helpers brought in from DiffuGRPOTrainer (diffusion-specific utils).
@@ -290,9 +364,9 @@ class SelfDistillTrainer(GRPOTrainer):
             `threshold`, with a per-row argmax fallback so >=1 token commits each step; the
             number of steps per block is therefore variable.
         """
-        if self.sd_teacher_reg == "trust-region" and cfg_scale > 0.0:
+        if self.sd_teacher_reg in ("trust-region", "ema") and cfg_scale > 0.0:
             raise NotImplementedError(
-                "trust-region teacher is not implemented together with cfg_scale > 0."
+                f"{self.sd_teacher_reg} teacher is not implemented together with cfg_scale > 0."
             )
         with torch.amp.autocast('cuda', enabled=True):
             bs = prompt.shape[0]
@@ -375,6 +449,19 @@ class SelfDistillTrainer(GRPOTrainer):
                             )                                                       # [bs, gen_len, V]
                             completion_softmax = F.softmax(teacher_logits, dim=-1)  # regularized teacher
                             del ref_logits, teacher_logits
+                        elif self.sd_teacher_reg == "ema":
+                            # SDPO EMA teacher (arXiv:2601.20802 §2.3, the variant SDPO's main
+                            # experiments use): the cached teacher is the model evaluated at the
+                            # slow EMA weights theta' (an approximate trust region around init),
+                            # updated theta' <- (1-mix)*theta' + mix*theta after each optimizer
+                            # step. Rollout is still SAMPLED from the student `logits`; only the
+                            # cached distillation TARGET uses theta'. One extra forward per step.
+                            self._ensure_ema(model)
+                            with self._ema_teacher_weights(model):
+                                ema_logits = model(x).logits                        # [bs, seq_len, V]
+                            teacher_logits = ema_logits[:, prompt_len:, :].float()  # [bs, gen_len, V]
+                            completion_softmax = F.softmax(teacher_logits, dim=-1)  # EMA teacher
+                            del ema_logits, teacher_logits
                         else:
                             completion_softmax = F.softmax(completion_logits, dim=-1)   # self-teacher
 
