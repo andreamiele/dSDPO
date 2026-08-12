@@ -35,7 +35,7 @@ cd ~/dSDPO/eval
 source $(conda info --base)/etc/profile.d/conda.sh
 conda activate d1
 
-RUN_NAME=${RUN_NAME:?must pass RUN_NAME via --export, e.g. --export=RUN_NAME=sd_math_fastdllm_L256_onpolicy_<jobid>}
+RUN_NAME=${RUN_NAME:-sd_math_fastdllm_L256_onpolicy_20276816}
 
 ARTIFACT_DIR=/scicore/home/rothvo/xu0005/dSDPO
 export HF_HOME="$ARTIFACT_DIR/hf_cache"
