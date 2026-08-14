@@ -240,6 +240,18 @@ class SelfDistillConfig(DiffuGRPOConfig):
             )
         },
     )
+    sd_reward_weighting: bool = field(
+        default=True,
+        metadata={
+            "help": (
+                "Weight the self-distillation loss by V(y^0) (raw correctness / advantages, "
+                "per sd_raw_rewards). True (default, original behaviour): reward-weighted SD loss. "
+                "False: ablation that drops the reward signal entirely -- every valid position of "
+                "every rollout (correct or wrong) is weighted 1.0, so training is pure "
+                "trajectory-internal divergence with no reward-weighted multiplication."
+            )
+        },
+    )
     sd_include_padding: bool = field(
         default=False,
         metadata={
@@ -360,6 +372,7 @@ def main(config: SelfDistillConfig, model_config: ModelConfig):
         sd_mc_samples=config.sd_mc_samples,
         sd_length_penalty=config.sd_length_penalty,
         sd_length_target=config.sd_length_target,
+        sd_reward_weighting=config.sd_reward_weighting,
     )
     # trainer = SelfDistillPGTrainer(**common_kwargs)
 

@@ -109,6 +109,7 @@ class SelfDistillTrainer(GRPOTrainer):
         sd_mc_samples: int = 1,
         sd_length_penalty: float = 0.0,
         sd_length_target: int = 160,
+        sd_reward_weighting: bool = True,
     ):
         super().__init__(
             model=model,
@@ -176,6 +177,12 @@ class SelfDistillTrainer(GRPOTrainer):
         # _generate_and_score_completions for the factor.
         self.sd_length_penalty = float(sd_length_penalty)
         self.sd_length_target = int(sd_length_target)
+        # Ablation: drop the reward signal from the SD loss entirely. True (default): sd_weights
+        # is the raw-correctness/advantage V(y^0) as before (byte-identical). False: sd_weights is
+        # overridden to 1.0 for every rollout in compute_loss, so every valid position of every
+        # rollout (correct or wrong) contributes equally -- pure trajectory-internal divergence,
+        # no reward-weighted multiplication.
+        self.sd_reward_weighting = sd_reward_weighting
 
         if self.num_iterations > 1:
             warnings.warn(
@@ -792,6 +799,12 @@ class SelfDistillTrainer(GRPOTrainer):
         # rollouts contribute) or signed group-relative advantage (below-average rollouts get
         # an anti-distillation gradient, the contrastive term that counters collapse).
         sd_weights = correctness_rewards if self.sd_raw_rewards else advantages
+        # Ablation: no reward-weighted multiplication -- every rollout weighted 1.0, regardless
+        # of correctness/advantage. See __init__ docstring for sd_reward_weighting.
+        raw_rewards_for_step = self.sd_raw_rewards
+        if not self.sd_reward_weighting:
+            sd_weights = torch.ones_like(sd_weights)
+            raw_rewards_for_step = False  # don't gate contributing positions by weights != 0
 
         trajectory_states = inputs["trajectory_states"]          # [T+1, bs, seq_len]
         commit_softmax_values = inputs["commit_softmax_values"]  # [bs, gen_len, top_k]
@@ -847,7 +860,7 @@ class SelfDistillTrainer(GRPOTrainer):
                 step_loss, step_policy_kl = self._sd_loss_at_step(
                     model, trajectory_states, commit_softmax_values, commit_softmax_indices,
                     commit_steps, completion_mask, sd_weights, prompt_len, t_sampled,
-                    steps_per_block, block_length, self.sd_raw_rewards, block_of_step,
+                    steps_per_block, block_length, raw_rewards_for_step, block_of_step,
                 )
                 step_losses.append(step_loss)
                 step_policy_kls.append(step_policy_kl)
@@ -867,7 +880,7 @@ class SelfDistillTrainer(GRPOTrainer):
                 step_loss, step_policy_kl = self._sd_loss_at_step(
                     model, trajectory_states, commit_softmax_values, commit_softmax_indices,
                     commit_steps, completion_mask, sd_weights, prompt_len, t_vec,
-                    steps_per_block, block_length, self.sd_raw_rewards, block_of_step,
+                    steps_per_block, block_length, raw_rewards_for_step, block_of_step,
                 )
                 total_loss = total_loss + step_loss
                 total_policy_kl = total_policy_kl + step_policy_kl
