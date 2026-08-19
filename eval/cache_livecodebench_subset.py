@@ -8,8 +8,11 @@ scicore LOGIN node only:
   non-streaming `load_dataset(...)` OOMs partway through Arrow-table generation, because some
   release_v5 problems carry very large decompressed private_test_cases blobs.
 
-So this script uses `streaming=True` (never materializes the full 880-problem table) and keeps
-only a bounded, size-filtered subset, writing plain resolved JSON (test cases already
+So this script uses `streaming=True` (never materializes the full 880-problem table) even
+though it now keeps the FULL set: streaming still avoids ever holding the whole Arrow table in
+memory at once, and the per-item MAX_RAW_BYTES/timeout guards below still apply so a handful of
+pathological problems (huge or slow-to-decode private_test_cases blobs) are skipped rather than
+OOMing the ~10GB-capped login-node session. Writes plain resolved JSON (test cases already
 base64/zlib/pickle-decoded) to dataset/livecodebench_release_v5_subset.jsonl. That file is the
 only thing eval/livecodebench.py reads at eval time -- compute nodes never need `datasets`'
 livecodebench loading script or any network access for it.
@@ -32,9 +35,12 @@ OUT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "datas
 
 MAX_RAW_BYTES = 150_000  # cheap pre-check on the *compressed* string, before decode/decompress
 PER_ITEM_DECODE_TIMEOUT_S = 3  # guards against pathological high-compression-ratio blobs
-TARGET_STDIN = 90
-TARGET_FUNC = 60
-GIVE_UP_AFTER_SCANNED = 700
+# Targets raised above the full release_v5 test split size (~880) so nothing is left out by the
+# old 90+60=150 cap -- the only problems now excluded are the ones that fail the MAX_RAW_BYTES /
+# decode-timeout safety guards above (a handful of outsized blobs), not a deliberate subsample.
+TARGET_STDIN = 1000
+TARGET_FUNC = 1000
+GIVE_UP_AFTER_SCANNED = 1000
 
 
 class _Slow(Exception):
