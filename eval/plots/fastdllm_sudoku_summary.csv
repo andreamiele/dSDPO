@@ -1,0 +1,7 @@
+series,best_threshold,NFE,accuracy_%
+raw LLaDA-8B-Instruct (no GDSD),0.8,135.4,8.79
+"gdsd_base (GDSD-trained, no SD)",0.4,28.6,85.4
++ SD ck500,0.95,31.9,86.91
++ SD ck1000,0.5,11.9,88.18
++ SD ck1500,0.3,9.6,88.87
++ SD ck2000,0.95,20.3,88.72

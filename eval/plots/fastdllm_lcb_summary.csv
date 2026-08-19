@@ -1,0 +1,10 @@
+canvas,series,best_threshold,NFE,accuracy_%
+128,+ SD ck2000,0.99,52.1,6.0
+128,raw LLaDA-8B-Instruct (baseline),0.95,82.5,4.0
+256,+ SD ck1000,0.95,105.9,14.0
+256,+ SD ck1500,0.99,113.0,16.0
+256,+ SD ck2000,0.99,93.8,16.0
+256,+ SD ck500,0.95,130.9,14.0
+256,raw LLaDA-8B-Instruct (baseline),0.8,106.2,15.33
+512,+ SD ck2000,0.95,122.4,14.0
+512,raw LLaDA-8B-Instruct (baseline),0.99,311.4,16.67
