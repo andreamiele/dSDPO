@@ -4,6 +4,9 @@ import ast
 import resource
 import subprocess
 import sys
+import os
+import json
+import tempfile
 
 
 def extract_solution(solution_str):
@@ -419,6 +422,41 @@ def test_solution(code_str, output_dir=None):
         return 1 if result.returncode == 0 else 0
     except Exception:
         return 0
+
+
+def run_livecodebench_case(code, input_output_json, output_dir=None, per_test_timeout=6, wall_clock_timeout=90):
+    """
+    Runs a LiveCodeBench candidate solution against its full input_output test spec
+    (public+private test cases, official grading semantics: ALL must pass) using the
+    ported lcb_testing_util.run_test, in its own OS subprocess (lcb_subprocess_runner.py)
+    for isolation -- same posture as test_solution() above. Returns True/False.
+    """
+    eval_dir = os.path.dirname(os.path.abspath(__file__))
+    runner = os.path.join(eval_dir, "lcb_subprocess_runner.py")
+
+    def preexec():
+        resource.setrlimit(resource.RLIMIT_AS, (4_500_000_000, 4_500_000_000))
+
+    with tempfile.TemporaryDirectory(dir=output_dir) as tmpdir:
+        in_path = os.path.join(tmpdir, "in.json")
+        out_path = os.path.join(tmpdir, "out.json")
+        with open(in_path, "w") as f:
+            json.dump({"code": code, "input_output": input_output_json, "timeout": per_test_timeout}, f)
+
+        try:
+            subprocess.run(
+                [sys.executable, runner, in_path, out_path],
+                preexec_fn=preexec,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=wall_clock_timeout,
+                cwd=tmpdir,
+            )
+            with open(out_path) as f:
+                result = json.load(f)
+            return bool(result.get("passed", False))
+        except Exception:
+            return False
 
 
 def extract_human_eval_prompt(prompt):

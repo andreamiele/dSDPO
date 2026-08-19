@@ -22,6 +22,7 @@ from sudoku import SudokuDataset
 from human_eval import HumanEvalDataset
 from human_eval_plus import HumanEvalPlusDataset
 from mbpp import MBPPDataset
+from livecodebench import LiveCodeBenchDataset
 
 
 DATASET_MAP = {
@@ -32,6 +33,7 @@ DATASET_MAP = {
     "humaneval": HumanEvalDataset,
     "humanevalplus": HumanEvalPlusDataset,
     "mbpp": MBPPDataset,
+    "livecodebench": LiveCodeBenchDataset,
 }
 
 
@@ -208,7 +210,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--dataset",
         type=str,
-        choices=["gsm8k", "math", "countdown", "sudoku", "game24", "humaneval", "humanevalplus", "mbpp"],
+        choices=["gsm8k", "math", "countdown", "sudoku", "game24", "humaneval", "humanevalplus", "mbpp", "livecodebench"],
         default="gsm8k",
     )
     parser.add_argument("--suffix", type=str, default="")
@@ -245,6 +247,7 @@ if __name__ == "__main__":
         "humaneval": -1,
         "humanevalplus": -1,
         "mbpp": -1,
+        "livecodebench": -1,  # already capped to ~150 problems at cache-build time
     }
 
     model = AutoModel.from_pretrained(args.model_path, trust_remote_code=True, torch_dtype=torch.bfloat16).to(

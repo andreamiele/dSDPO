@@ -1,0 +1,288 @@
+<title>LiveCodeBench: accuracy vs. NFE</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-1:      #fcfcfb;
+    --page:           #f9f9f7;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #898781;
+    --grid:           #e1e0d9;
+    --axis:           #c3c2b7;
+    --series-1:       #2a78d6; /* base model */
+    --series-2:       #eb6834; /* self-distilled ck2000 */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1:      #1a1a19;
+      --page:           #0d0d0d;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #898781;
+      --grid:           #2c2c2a;
+      --axis:           #383835;
+      --series-1:       #3987e5;
+      --series-2:       #d95926;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1:      #1a1a19;
+    --page:           #0d0d0d;
+    --text-primary:   #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted:     #898781;
+    --grid:           #2c2c2a;
+    --axis:           #383835;
+    --series-1:       #3987e5;
+    --series-2:       #d95926;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    background: var(--page);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .viz-root {
+    background: var(--page);
+    min-height: 100vh;
+    padding: 32px 16px;
+    display: flex;
+    justify-content: center;
+  }
+  .card {
+    width: 100%;
+    max-width: 760px;
+    background: var(--surface-1);
+    border-radius: 16px;
+    border: 1px solid var(--grid);
+    padding: 28px 28px 20px;
+  }
+  h1 {
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin: 0 0 2px;
+  }
+  .subtitle {
+    font-size: 13px;
+    color: var(--text-secondary);
+    margin: 0 0 20px;
+  }
+  .legend {
+    display: flex;
+    gap: 20px;
+    margin-bottom: 4px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+  .swatch {
+    width: 20px;
+    height: 2px;
+    border-radius: 1px;
+    flex: none;
+  }
+  .swatch::before {
+    content: "";
+  }
+  .chart-wrap {
+    position: relative;
+  }
+  svg { display: block; overflow: visible; }
+  .gridline { stroke: var(--grid); stroke-width: 1; }
+  .axis-line { stroke: var(--axis); stroke-width: 1; }
+  .tick-label { fill: var(--text-muted); font-size: 11px; }
+  .axis-title { fill: var(--text-secondary); font-size: 12px; }
+  .line-series { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .marker { stroke-width: 2; }
+  .end-label { font-size: 12px; font-weight: 600; }
+  .crosshair { stroke: var(--axis); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0; pointer-events: none; }
+  .hover-dot { opacity: 0; pointer-events: none; }
+  .tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: var(--text-primary);
+    color: var(--surface-1);
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 8px 10px;
+    border-radius: 8px;
+    opacity: 0;
+    transform: translate(-50%, -100%);
+    white-space: nowrap;
+    z-index: 10;
+  }
+  .tooltip .row { display: flex; align-items: center; gap: 6px; }
+  .tooltip .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .hit { fill: transparent; }
+  .footnote { font-size: 11.5px; color: var(--text-muted); margin: 14px 0 0; line-height: 1.5; }
+</style>
+
+<div class="viz-root">
+  <div class="card">
+    <h1>LiveCodeBench: accuracy vs. denoising steps</h1>
+    <p class="subtitle">150-problem release_v5 subset · gen_length=256 · fast_dllm threshold sweep (0.5&ndash;0.99), each point one threshold</p>
+    <div class="legend">
+      <div class="legend-item"><span class="swatch" style="background:var(--series-1)"></span>Base model (LLaDA-8B-Instruct)</div>
+      <div class="legend-item"><span class="swatch" style="background:var(--series-2)"></span>Self-distilled (checkpoint-2000)</div>
+    </div>
+    <div class="chart-wrap">
+      <svg id="chart" viewBox="0 0 700 380" width="100%" role="img" aria-label="Line chart of pass at 1 accuracy versus mean NFE for the base model and the self-distilled checkpoint 2000, across fast_dllm thresholds 0.5 to 0.99"></svg>
+      <div class="tooltip" id="tooltip"></div>
+    </div>
+    <p class="footnote">NFE = mean number of forward passes (denoising steps) per generation. Self-distillation shifts the curve up and left: at matched or higher accuracy, checkpoint-2000 needs roughly half the NFE of the base model in the thr=0.9&ndash;0.99 range.</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  var base = [
+    { thr: "0.5", nfe: 63.7, acc: 5.33 },
+    { thr: "0.6", nfe: 76.4, acc: 10.00 },
+    { thr: "0.7", nfe: 89.6, acc: 12.00 },
+    { thr: "0.8", nfe: 106.2, acc: 15.33 },
+    { thr: "0.9", nfe: 127.1, acc: 13.33 },
+    { thr: "0.95", nfe: 144.4, acc: 13.33 },
+    { thr: "0.99", nfe: 174.3, acc: 12.67 }
+  ];
+  var ck2000 = [
+    { thr: "0.5", nfe: 28.8, acc: 1.33 },
+    { thr: "0.6", nfe: 32.6, acc: 3.33 },
+    { thr: "0.7", nfe: 37.1, acc: 6.67 },
+    { thr: "0.8", nfe: 44.2, acc: 6.67 },
+    { thr: "0.9", nfe: 55.6, acc: 14.00 },
+    { thr: "0.95", nfe: 67.9, acc: 14.00 },
+    { thr: "0.99", nfe: 93.8, acc: 16.00 }
+  ];
+
+  var svg = document.getElementById("chart");
+  var tooltip = document.getElementById("tooltip");
+  var W = 700, H = 380;
+  var M = { top: 16, right: 20, bottom: 40, left: 46 };
+  var plotW = W - M.left - M.right;
+  var plotH = H - M.top - M.bottom;
+
+  var allNfe = base.concat(ck2000).map(function (d) { return d.nfe; });
+  var allAcc = base.concat(ck2000).map(function (d) { return d.acc; });
+  var xMin = 0, xMax = Math.ceil(Math.max.apply(null, allNfe) / 20) * 20;
+  var yMin = 0, yMax = Math.ceil(Math.max.apply(null, allAcc) / 2) * 2;
+
+  function x(v) { return M.left + (v - xMin) / (xMax - xMin) * plotW; }
+  function y(v) { return M.top + plotH - (v - yMin) / (yMax - yMin) * plotH; }
+
+  var css = getComputedStyle(document.querySelector(".viz-root"));
+  function cssVar(name) { return css.getPropertyValue(name).trim(); }
+
+  var svgns = "http://www.w3.org/2000/svg";
+  function el(tag, attrs) {
+    var e = document.createElementNS(svgns, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+
+  // gridlines (y) + axis ticks
+  var yTickCount = 6;
+  for (var i = 0; i <= yTickCount; i++) {
+    var v = yMin + (yMax - yMin) * i / yTickCount;
+    var yy = y(v);
+    svg.appendChild(el("line", { class: "gridline", x1: M.left, x2: W - M.right, y1: yy, y2: yy }));
+    var t = el("text", { class: "tick-label", x: M.left - 10, y: yy + 4, "text-anchor": "end" });
+    t.textContent = Math.round(v) + "%";
+    svg.appendChild(t);
+  }
+  // x ticks
+  var xTickCount = 7;
+  for (var i = 0; i <= xTickCount; i++) {
+    var v = xMin + (xMax - xMin) * i / xTickCount;
+    var xx = x(v);
+    var t = el("text", { class: "tick-label", x: xx, y: H - M.bottom + 20, "text-anchor": "middle" });
+    t.textContent = Math.round(v);
+    svg.appendChild(t);
+  }
+  // axes
+  svg.appendChild(el("line", { class: "axis-line", x1: M.left, x2: W - M.right, y1: H - M.bottom, y2: H - M.bottom }));
+  svg.appendChild(el("line", { class: "axis-line", x1: M.left, x2: M.left, y1: M.top, y2: H - M.bottom }));
+
+  var xTitle = el("text", { class: "axis-title", x: M.left + plotW / 2, y: H - 4, "text-anchor": "middle" });
+  xTitle.textContent = "mean NFE (denoising steps per generation)";
+  svg.appendChild(xTitle);
+  var yTitle = el("text", { class: "axis-title", x: -(M.top + plotH / 2), y: 14, "text-anchor": "middle", transform: "rotate(-90)" });
+  yTitle.textContent = "pass@1 accuracy";
+  svg.appendChild(yTitle);
+
+  function drawSeries(data, colorVar, label) {
+    var color = cssVar(colorVar);
+    var pathD = data.map(function (d, i) {
+      return (i === 0 ? "M" : "L") + x(d.nfe) + " " + y(d.acc);
+    }).join(" ");
+    svg.appendChild(el("path", { class: "line-series", d: pathD, stroke: color }));
+
+    data.forEach(function (d) {
+      var g = el("g", {});
+      g.appendChild(el("circle", { cx: x(d.nfe), cy: y(d.acc), r: 5, fill: color, class: "marker", stroke: cssVar("--surface-1") }));
+      svg.appendChild(g);
+
+      var hit = el("circle", { cx: x(d.nfe), cy: y(d.acc), r: 12, class: "hit hover-target" });
+      hit.dataset.nfe = d.nfe;
+      hit.dataset.acc = d.acc;
+      hit.dataset.thr = d.thr;
+      hit.dataset.color = color;
+      hit.dataset.label = label;
+      svg.appendChild(hit);
+    });
+
+    // direct end label at last point
+    var last = data[data.length - 1];
+    var lt = el("text", {
+      class: "end-label", x: x(last.nfe) + 10, y: y(last.acc) + 4,
+      fill: color
+    });
+    lt.textContent = label;
+    svg.appendChild(lt);
+  }
+
+  drawSeries(base, "--series-1", "Base");
+  drawSeries(ck2000, "--series-2", "SD ck2000");
+
+  // hover interaction
+  var hoverDot = el("circle", { class: "hover-dot", r: 7 });
+  svg.appendChild(hoverDot);
+
+  var hits = svg.querySelectorAll(".hover-target");
+  hits.forEach(function (hit) {
+    hit.addEventListener("mouseenter", function () {
+      var nfe = hit.dataset.nfe, acc = hit.dataset.acc, thr = hit.dataset.thr, color = hit.dataset.color, label = hit.dataset.label;
+      hoverDot.setAttribute("cx", hit.getAttribute("cx"));
+      hoverDot.setAttribute("cy", hit.getAttribute("cy"));
+      hoverDot.setAttribute("fill", color);
+      hoverDot.setAttribute("stroke", cssVar("--surface-1"));
+      hoverDot.style.opacity = 1;
+
+      var rect = svg.getBoundingClientRect();
+      var scale = rect.width / W;
+      var px = rect.left + parseFloat(hit.getAttribute("cx")) * scale;
+      var py = rect.top + parseFloat(hit.getAttribute("cy")) * scale;
+      var wrapRect = document.querySelector(".chart-wrap").getBoundingClientRect();
+
+      tooltip.innerHTML =
+        '<div class="row"><span class="dot" style="background:' + color + '"></span><strong>' + label + '</strong></div>' +
+        '<div>threshold ' + thr + '</div>' +
+        '<div>' + acc + '% pass@1 &middot; NFE ' + nfe + '</div>';
+      tooltip.style.left = (px - wrapRect.left) + "px";
+      tooltip.style.top = (py - wrapRect.top - 12) + "px";
+      tooltip.style.opacity = 1;
+    });
+    hit.addEventListener("mouseleave", function () {
+      hoverDot.style.opacity = 0;
+      tooltip.style.opacity = 0;
+    });
+  });
+})();
+</script>

@@ -5,7 +5,7 @@ import glob
 import tiktoken
 from collections import defaultdict
 from parser_helper import is_equiv, remove_boxed, last_boxed_only_string
-from parsers import Parser, test_solution
+from parsers import Parser, test_solution, run_livecodebench_case
 
 
 def count_effective_tokens(text):
@@ -114,6 +114,59 @@ def parse_mbpp_answers(json_path=None, json_data=None):
                 "raw_generation": raw,
                 "extracted_answer": prog,
                 "ground_truth": unit_tests,
+                "is_correct": is_correct,
+                "effective_tokens": eff,
+            }
+        )
+
+    return total_correct, total_processed, processed_items, total_effective_tokens
+
+
+def parse_livecodebench_answers(json_path=None, json_data=None):
+    """
+    Official pass@1 semantics: a submission is correct only if it passes every public AND
+    private test case (ground_truth is the full input_output JSON blob written by
+    LiveCodeBenchDataset -- see eval/livecodebench.py). Executed via run_livecodebench_case,
+    which ports the official LiveCodeBench grading harness (call-based + stdio) into an
+    isolated subprocess.
+    """
+    if json_path:
+        with open(json_path, "r") as f:
+            data = json.load(f)
+    else:
+        data = json_data
+
+    total_correct = 0
+    total_processed = 0
+    total_effective_tokens = 0
+    processed_items = []
+
+    for item in data.get("generations", []):
+        total_processed += 1
+        prompt = item.get("question", "")
+        input_output_json = item.get("ground_truth", "")
+        raw = item.get("generations", "")
+
+        eff = count_effective_tokens(raw)
+        total_effective_tokens += eff
+
+        prog = Parser.extract_answer_code(raw)
+        is_correct = False
+
+        if prog:
+            try:
+                is_correct = run_livecodebench_case(prog, input_output_json)
+            except Exception:
+                is_correct = False
+            if is_correct:
+                total_correct += 1
+
+        processed_items.append(
+            {
+                "question": prompt,
+                "raw_generation": raw,
+                "extracted_answer": prog,
+                "ground_truth": input_output_json,
                 "is_correct": is_correct,
                 "effective_tokens": eff,
             }
@@ -485,6 +538,10 @@ def aggregate_results(directory=".", save_detailed=True):
                 )
             elif "mbpp" in setup_name:
                 correct, processed, detailed_results, total_effective_tokens = parse_mbpp_answers(
+                    json_path=json_file
+                )
+            elif "livecodebench" in setup_name:
+                correct, processed, detailed_results, total_effective_tokens = parse_livecodebench_answers(
                     json_path=json_file
                 )
 

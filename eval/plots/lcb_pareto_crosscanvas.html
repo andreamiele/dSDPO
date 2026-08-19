@@ -1,0 +1,318 @@
+<title>LiveCodeBench: accuracy vs. NFE, cross-canvas</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-1:      #fcfcfb;
+    --page:           #f9f9f7;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #898781;
+    --grid:           #e1e0d9;
+    --axis:           #c3c2b7;
+    --series-1:       #2a78d6; /* base model */
+    --series-2:       #eb6834; /* self-distilled ck2000 */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1:      #1a1a19;
+      --page:           #0d0d0d;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #898781;
+      --grid:           #2c2c2a;
+      --axis:           #383835;
+      --series-1:       #3987e5;
+      --series-2:       #d95926;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1:      #1a1a19;
+    --page:           #0d0d0d;
+    --text-primary:   #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted:     #898781;
+    --grid:           #2c2c2a;
+    --axis:           #383835;
+    --series-1:       #3987e5;
+    --series-2:       #d95926;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    background: var(--page);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .viz-root {
+    background: var(--page);
+    min-height: 100vh;
+    padding: 32px 16px;
+    display: flex;
+    justify-content: center;
+  }
+  .card {
+    width: 100%;
+    max-width: 1180px;
+    background: var(--surface-1);
+    border-radius: 16px;
+    border: 1px solid var(--grid);
+    padding: 28px 28px 20px;
+  }
+  h1 {
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin: 0 0 2px;
+  }
+  .subtitle {
+    font-size: 13px;
+    color: var(--text-secondary);
+    margin: 0 0 16px;
+  }
+  .legend {
+    display: flex;
+    gap: 20px;
+    margin-bottom: 12px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+  .swatch {
+    width: 20px;
+    height: 2px;
+    border-radius: 1px;
+    flex: none;
+  }
+  .panels {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .panel-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    text-align: center;
+    margin: 0 0 2px;
+  }
+  .panel-sub {
+    font-size: 10.5px;
+    color: var(--text-muted);
+    text-align: center;
+    margin: 0 0 4px;
+  }
+  svg { display: block; overflow: visible; width: 100%; height: auto; }
+  .gridline { stroke: var(--grid); stroke-width: 1; }
+  .axis-line { stroke: var(--axis); stroke-width: 1; }
+  .tick-label { fill: var(--text-muted); font-size: 9.5px; }
+  .axis-title { fill: var(--text-secondary); font-size: 10px; }
+  .line-series { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .crosshair { opacity: 0; pointer-events: none; }
+  .hover-dot { opacity: 0; pointer-events: none; }
+  .tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: var(--text-primary);
+    color: var(--surface-1);
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 8px 10px;
+    border-radius: 8px;
+    opacity: 0;
+    transform: translate(-50%, -100%);
+    white-space: nowrap;
+    z-index: 10;
+  }
+  .tooltip .row { display: flex; align-items: center; gap: 6px; }
+  .tooltip .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .hit { fill: transparent; }
+  .footnote { font-size: 11.5px; color: var(--text-muted); margin: 16px 0 0; line-height: 1.5; }
+  .panel-wrap { position: relative; }
+</style>
+
+<div class="viz-root">
+  <div class="card">
+    <h1>LiveCodeBench: accuracy vs. denoising steps, by canvas</h1>
+    <p class="subtitle">150-problem release_v5 subset · fast_dllm threshold sweep (0.5&ndash;0.99), each point one threshold · self-distilled model trained at L=256</p>
+    <div class="legend">
+      <div class="legend-item"><span class="swatch" style="background:var(--series-1)"></span>Base model (LLaDA-8B-Instruct)</div>
+      <div class="legend-item"><span class="swatch" style="background:var(--series-2)"></span>Self-distilled (checkpoint-2000)</div>
+    </div>
+    <div class="panels" id="panels"></div>
+    <p class="footnote">NFE = mean number of forward passes (denoising steps) per generation; x-axis scaled per panel (NFE naturally grows with canvas size), y-axis shared (0&ndash;18%) for direct accuracy comparison. Self-distillation wins on NFE at every canvas, and on peak accuracy at L=128/256 (its training canvas) &mdash; but at L=512, beyond training length, the base model's peak accuracy overtakes it (16.67% vs 14.00%), even though ck2000 still reaches its own peak far more cheaply.</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  var PANELS = [
+    {
+      canvas: 128,
+      base: [
+        ["0.5", 39.9, 1.33], ["0.6", 46.7, 3.33], ["0.7", 54.6, 3.33], ["0.8", 63.4, 2.67],
+        ["0.9", 73.9, 3.33], ["0.95", 82.5, 4.00], ["0.99", 97.4, 3.33]
+      ],
+      ck2000: [
+        ["0.5", 14.9, 2.67], ["0.6", 17.4, 1.33], ["0.7", 19.9, 3.33], ["0.8", 23.9, 5.33],
+        ["0.9", 30.7, 6.00], ["0.95", 36.9, 4.67], ["0.99", 52.1, 6.00]
+      ]
+    },
+    {
+      canvas: 256,
+      base: [
+        ["0.5", 63.7, 5.33], ["0.6", 76.4, 10.00], ["0.7", 89.6, 12.00], ["0.8", 106.2, 15.33],
+        ["0.9", 127.1, 13.33], ["0.95", 144.4, 13.33], ["0.99", 174.3, 12.67]
+      ],
+      ck2000: [
+        ["0.5", 28.8, 1.33], ["0.6", 32.6, 3.33], ["0.7", 37.1, 6.67], ["0.8", 44.2, 6.67],
+        ["0.9", 55.6, 14.00], ["0.95", 67.9, 14.00], ["0.99", 93.8, 16.00]
+      ]
+    },
+    {
+      canvas: 512,
+      base: [
+        ["0.5", 118.5, 5.33], ["0.6", 141.9, 10.00], ["0.7", 162.1, 12.67], ["0.8", 190.9, 14.67],
+        ["0.9", 225.5, 16.67], ["0.95", 258.6, 16.00], ["0.99", 311.4, 16.67]
+      ],
+      ck2000: [
+        ["0.5", 50.8, 2.67], ["0.6", 60.6, 1.33], ["0.7", 67.7, 3.33], ["0.8", 79.6, 8.67],
+        ["0.9", 102.1, 10.00], ["0.95", 122.4, 14.00], ["0.99", 167.1, 14.00]
+      ]
+    }
+  ];
+
+  var container = document.getElementById("panels");
+  var svgns = "http://www.w3.org/2000/svg";
+  function el(tag, attrs) {
+    var e = document.createElementNS(svgns, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+  var css = getComputedStyle(document.querySelector(".viz-root"));
+  function cssVar(name) { return css.getPropertyValue(name).trim(); }
+
+  var yMin = 0, yMax = 18;
+
+  PANELS.forEach(function (panel) {
+    var wrap = document.createElement("div");
+
+    var title = document.createElement("p");
+    title.className = "panel-title";
+    title.textContent = "L=" + panel.canvas;
+    wrap.appendChild(title);
+
+    var sub = document.createElement("p");
+    sub.className = "panel-sub";
+    sub.textContent = panel.canvas === 256 ? "training canvas" : (panel.canvas < 256 ? "shorter than training" : "longer than training");
+    wrap.appendChild(sub);
+
+    var panelWrap = document.createElement("div");
+    panelWrap.className = "panel-wrap";
+
+    var W = 340, H = 260;
+    var M = { top: 10, right: 12, bottom: 34, left: 34 };
+    var plotW = W - M.left - M.right;
+    var plotH = H - M.top - M.bottom;
+
+    var allNfe = panel.base.concat(panel.ck2000).map(function (d) { return d[1]; });
+    var xMin = 0, xMax = Math.ceil(Math.max.apply(null, allNfe) / 20) * 20;
+
+    function x(v) { return M.left + (v - xMin) / (xMax - xMin) * plotW; }
+    function y(v) { return M.top + plotH - (v - yMin) / (yMax - yMin) * plotH; }
+
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, role: "img",
+      "aria-label": "Accuracy versus NFE at canvas " + panel.canvas + " for base and self-distilled ck2000" });
+
+    var yTickCount = 6;
+    for (var i = 0; i <= yTickCount; i++) {
+      var v = yMin + (yMax - yMin) * i / yTickCount;
+      var yy = y(v);
+      svg.appendChild(el("line", { class: "gridline", x1: M.left, x2: W - M.right, y1: yy, y2: yy }));
+      var t = el("text", { class: "tick-label", x: M.left - 6, y: yy + 3, "text-anchor": "end" });
+      t.textContent = Math.round(v) + "%";
+      svg.appendChild(t);
+    }
+    var xTickCount = 4;
+    for (var i = 0; i <= xTickCount; i++) {
+      var v = xMin + (xMax - xMin) * i / xTickCount;
+      var xx = x(v);
+      var t = el("text", { class: "tick-label", x: xx, y: H - M.bottom + 14, "text-anchor": "middle" });
+      t.textContent = Math.round(v);
+      svg.appendChild(t);
+    }
+    svg.appendChild(el("line", { class: "axis-line", x1: M.left, x2: W - M.right, y1: H - M.bottom, y2: H - M.bottom }));
+    svg.appendChild(el("line", { class: "axis-line", x1: M.left, x2: M.left, y1: M.top, y2: H - M.bottom }));
+
+    var xTitle = el("text", { class: "axis-title", x: M.left + plotW / 2, y: H - 2, "text-anchor": "middle" });
+    xTitle.textContent = "mean NFE";
+    svg.appendChild(xTitle);
+
+    function drawSeries(data, colorVar) {
+      var color = cssVar(colorVar);
+      var pathD = data.map(function (d, i) {
+        return (i === 0 ? "M" : "L") + x(d[1]) + " " + y(d[2]);
+      }).join(" ");
+      svg.appendChild(el("path", { class: "line-series", d: pathD, stroke: color }));
+
+      data.forEach(function (d) {
+        svg.appendChild(el("circle", { cx: x(d[1]), cy: y(d[2]), r: 4, fill: color, stroke: cssVar("--surface-1"), "stroke-width": 1.5 }));
+        var hit = el("circle", { cx: x(d[1]), cy: y(d[2]), r: 10, class: "hit hover-target" });
+        hit.dataset.nfe = d[1]; hit.dataset.acc = d[2]; hit.dataset.thr = d[0]; hit.dataset.color = color;
+        hit.dataset.label = colorVar === "--series-1" ? "Base" : "SD ck2000";
+        svg.appendChild(hit);
+      });
+    }
+
+    drawSeries(panel.base, "--series-1");
+    drawSeries(panel.ck2000, "--series-2");
+
+    var hoverDot = el("circle", { class: "hover-dot", r: 6 });
+    svg.appendChild(hoverDot);
+
+    panelWrap.appendChild(svg);
+
+    var tooltip = document.createElement("div");
+    tooltip.className = "tooltip";
+    panelWrap.appendChild(tooltip);
+
+    var hits = svg.querySelectorAll(".hover-target");
+    hits.forEach(function (hit) {
+      hit.addEventListener("mouseenter", function () {
+        var nfe = hit.dataset.nfe, acc = hit.dataset.acc, thr = hit.dataset.thr, color = hit.dataset.color, label = hit.dataset.label;
+        hoverDot.setAttribute("cx", hit.getAttribute("cx"));
+        hoverDot.setAttribute("cy", hit.getAttribute("cy"));
+        hoverDot.setAttribute("fill", color);
+        hoverDot.setAttribute("stroke", cssVar("--surface-1"));
+        hoverDot.style.opacity = 1;
+
+        var rect = svg.getBoundingClientRect();
+        var scale = rect.width / W;
+        var px = rect.left + parseFloat(hit.getAttribute("cx")) * scale;
+        var py = rect.top + parseFloat(hit.getAttribute("cy")) * scale;
+        var wrapRect = panelWrap.getBoundingClientRect();
+
+        tooltip.innerHTML =
+          '<div class="row"><span class="dot" style="background:' + color + '"></span><strong>' + label + '</strong></div>' +
+          '<div>threshold ' + thr + '</div>' +
+          '<div>' + acc + '% pass@1 &middot; NFE ' + nfe + '</div>';
+        tooltip.style.left = (px - wrapRect.left) + "px";
+        tooltip.style.top = (py - wrapRect.top - 10) + "px";
+        tooltip.style.opacity = 1;
+      });
+      hit.addEventListener("mouseleave", function () {
+        hoverDot.style.opacity = 0;
+        tooltip.style.opacity = 0;
+      });
+    });
+
+    wrap.appendChild(panelWrap);
+    container.appendChild(wrap);
+  });
+})();
+</script>
