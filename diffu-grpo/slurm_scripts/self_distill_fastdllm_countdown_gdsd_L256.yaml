@@ -37,8 +37,9 @@ lr_scheduler_type: constant_with_warmup
 # generation sub-batch (required: it shares a single denoising schedule).
 num_generations: 4
 num_train_epochs: 1
-max_steps: 2600  # overrides num_train_epochs; same cap as the L=128 run since ck1000 already
-                 # trailed ck500 at every fast_dllm threshold (see eval/plots_fastdllm_countdown.ipynb)
+max_steps: 4000  # overrides num_train_epochs; raised from 2600 to match the L=128 sibling
+                 # config's own extension (both now target the same checkpoint range --
+                 # 500/1000/.../4000 -- for a like-for-like cross-canvas comparison)
 
 per_device_eval_batch_size: 1
 per_device_train_batch_size: 4
@@ -53,7 +54,7 @@ resume_from_checkpoint: false
 run_name: sd_countdown_gdsd_fastdllm_L256_2gpu
 output_dir: checkpoints/sd_countdown_gdsd_fastdllm_L256_2gpu
 
-save_steps: 250
+save_steps: 500
 save_strategy: steps
 save_total_limit: 11
 
