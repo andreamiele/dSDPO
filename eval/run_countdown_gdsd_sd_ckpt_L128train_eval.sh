@@ -7,19 +7,24 @@
 # Cross-canvas: each checkpoint is evaluated separately at gen_length 128, 256, AND 512
 # (block_length=32 throughout -- 4/8/16 blocks respectively), same as
 # run_countdown_gdsd_sd_ckpt_L256_eval.sh does for the L=256-trained run. This run
-# (sd_countdown_gdsd_fastdllm_20260723_212503) was trained at L=128, so the 256/512 runs test
+# (sd_countdown_gdsd_fastdllm_20260821_131637) was trained at L=128, so the 256/512 runs test
 # whether it generalizes to a longer canvas than it saw in training, not just its native length.
 # Output dirs are kept separate per canvas (..._ck<step>_L<canvas>/thr<thr>/) so none of the
 # three collide, and are directly comparable to the same-named series in
 # eval/plots_fastdllm_countdown.ipynb.
 #
+# This is a RETRAIN of sd_countdown_gdsd_fastdllm_20260723_212503 (same recipe, config extended
+# to max_steps=4000/save_steps=500) specifically to reach checkpoint-2500 and beyond, which the
+# earlier run never had. checkpoint-3000/3500/4000 also exist under this new run -- not swept
+# here since only 500-2500 were requested, but trivial to add to CHECKPOINTS below later.
+#
 # Usage:
 #   ./run_countdown_gdsd_sd_ckpt_eval.sh [run_name] [gpu_id,gpu_id]
-# Defaults to sd_countdown_gdsd_fastdllm_20260723_212503 and GPUs 0,1.
+# Defaults to sd_countdown_gdsd_fastdllm_20260821_131637 and GPUs 0,1.
 set -e
 cd "$(dirname "$0")"
 
-RUN_NAME=${1:-sd_countdown_gdsd_fastdllm_20260723_212503}
+RUN_NAME=${1:-sd_countdown_gdsd_fastdllm_20260821_131637}
 GPU_LIST=${2:-0,1}
 NUM_GPUS=$(( $(grep -o "," <<< "$GPU_LIST" | wc -l) + 1 ))
 MASTER_PORT=29714
@@ -37,10 +42,8 @@ fi
 
 RUNDIR=../diffu-grpo/checkpoints/$RUN_NAME
 MODEL=diffusion-reasoning/gdsd_countdown_llada
-CHECKPOINTS=(500 1000 1500 2000)  # 2000 is the last checkpoint this run saved -- no 2500 exists
-                                   # under RUNDIR (a separate L=256-trained run,
-                                   # sd_countdown_gdsd_fastdllm_L256_20260722_224138, does have one,
-                                   # but that's a different training run, not this one continued)
+CHECKPOINTS=(500 1000 1500 2000 2500)  # all present under RUNDIR (which also has 3000/3500/4000,
+                                        # not swept here -- see header note)
 CANVASES=(128 256 512)
 THRESHOLDS=(0.5 0.6 0.7 0.8 0.9 0.95 0.99)
 
@@ -58,7 +61,7 @@ run_eval () {  # $1=ckpt_dir  $2=ckpt_step  $3=canvas  $4=thr
     echo "---- ck${STEP} L=${CANVAS} thr=${THR} already done, skipping ----"; return 0
   fi
   echo "================ Countdown | ${RUN_NAME} ck${STEP} | thr=${THR} | L=${CANVAS} ================"
-  "${CVD_ASSIGN[@]}" torchrun --nproc_per_node $NUM_GPUS --master_port $MASTER_PORT eval.py \
+  env "${CVD_ASSIGN[@]}" torchrun --nproc_per_node $NUM_GPUS --master_port $MASTER_PORT eval.py \
     --dataset countdown --batch_size 8 --gen_length "$CANVAS" --block_length 32 \
     --remasking fast_dllm --threshold "$THR" \
     --model_path "$MODEL" --checkpoint_path "$CKPT" --output_dir "$OUT"
