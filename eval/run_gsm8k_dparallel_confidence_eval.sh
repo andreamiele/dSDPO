@@ -11,10 +11,12 @@
 # thr<thr> instead -- the L=256 UvA data under the old flat path does NOT automatically merge with
 # this; move/symlink it into dparallel_L256/ first if you want to keep it, or just rerun L=256 here.
 #
-# THRESHOLDS intentionally start at 0.7, not the usual 0.5/0.6: dParallel is ultra-low-entropy, so
-# low confidence thresholds commit far too aggressively and degenerate (the original UvA smoke test
-# found thr=0.5 -> NFE 21, repetitive/degenerate output, 27% acc) -- 0.7-0.95 is the representative
-# regime for this model.
+# THRESHOLDS originally started at 0.7 (skipping the usual 0.5/0.6): dParallel is ultra-low-
+# entropy, so low confidence thresholds commit far too aggressively and can degenerate -- the
+# original UvA smoke test found thr=0.5 -> NFE 21, repetitive/degenerate output, 27% acc. Now
+# extended to the full 0.5-0.99 grid used elsewhere (MATH/MBPP/HumanEval): 0.6 and 0.99 fill in
+# the previously-missing ends, and 0.5 is re-included to confirm the old degeneracy finding still
+# holds under this cross-canvas script (rather than assuming it from the single-canvas UvA run).
 #
 # Idempotent: skips any thr dir that already has NUM_GPUS *_generations.json files, so a job that
 # hits the walltime can just be resubmitted.
@@ -36,7 +38,7 @@ else
 fi
 
 CANVASES=(128 256 512)
-THRESHOLDS=(0.7 0.8 0.9 0.95)
+THRESHOLDS=(0.5 0.6 0.7 0.8 0.9 0.95 0.99)
 
 run_eval () {  # $1=canvas  $2=thr
   local CANVAS="$1" THR="$2"
@@ -49,7 +51,7 @@ run_eval () {  # $1=canvas  $2=thr
   local BS=8
   [ "$CANVAS" -gt 256 ] && BS=4
   echo "================ GSM8K | dParallel | fast_dllm thr=${THR} | L=${CANVAS} ================"
-  "${CVD_ASSIGN[@]}" torchrun --nproc_per_node $NUM_GPUS --master_port $MASTER_PORT eval.py \
+  env "${CVD_ASSIGN[@]}" torchrun --nproc_per_node $NUM_GPUS --master_port $MASTER_PORT eval.py \
     --dataset gsm8k --batch_size "$BS" --gen_length "$CANVAS" --block_length 32 \
     --remasking fast_dllm --threshold "$THR" \
     --model_path "$MODEL" --suffix "$RUN_TAG" --output_dir "$OUT"
