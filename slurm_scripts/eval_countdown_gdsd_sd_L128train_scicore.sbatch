@@ -1,12 +1,16 @@
 #!/bin/bash
 # Runs eval/run_countdown_gdsd_sd_ckpt_L128train_eval.sh on scicore (for when you can't run the
-# local-GPU version): fast_dllm threshold sweep (checkpoints 500/1000/1500 x canvases 128/256/512
-# x thresholds 0.5-0.99 = up to 63 combos) for the L=128-trained countdown GDSD SD checkpoints.
+# local-GPU version): fast_dllm threshold sweep (checkpoints 500/1000/1500/2000 x canvases
+# 128/256/512 x thresholds 0.5-0.99 = up to 84 combos, only ~21 new once 500/1000/1500 are
+# skipped as already done) for the L=128-trained countdown GDSD SD checkpoints. 2000 is the last
+# checkpoint this run saved -- no 2500 exists under it (a separate L=256-trained run,
+# sd_countdown_gdsd_fastdllm_L256_20260722_224138, has one, but that's not this run continued).
 #
 # PRECONDITION: the eval script resolves checkpoints as a path RELATIVE to the eval/ directory
-# (../diffu-grpo/checkpoints/$RUN_NAME), so checkpoint-500/1000/1500 must already exist under
-# ~/dSDPO/diffu-grpo/checkpoints/$RUN_NAME on scicore. If this run was trained locally (matching
-# its own header comment: self_distill_fastdllm_countdown_gdsd_local.sh), copy it over first, e.g.:
+# (../diffu-grpo/checkpoints/$RUN_NAME), so checkpoint-500/1000/1500/2000 must already exist
+# under ~/dSDPO/diffu-grpo/checkpoints/$RUN_NAME on scicore. If this run was trained locally
+# (matching its own header comment: self_distill_fastdllm_countdown_gdsd_local.sh), copy it over
+# first, e.g.:
 #   rsync -avz /path/to/local/diffu-grpo/checkpoints/<RUN_NAME> \
 #     scicore:~/dSDPO/diffu-grpo/checkpoints/
 #

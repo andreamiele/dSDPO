@@ -37,7 +37,10 @@ fi
 
 RUNDIR=../diffu-grpo/checkpoints/$RUN_NAME
 MODEL=diffusion-reasoning/gdsd_countdown_llada
-CHECKPOINTS=(500 1000 1500)  # extend as later checkpoints land
+CHECKPOINTS=(500 1000 1500 2000)  # 2000 is the last checkpoint this run saved -- no 2500 exists
+                                   # under RUNDIR (a separate L=256-trained run,
+                                   # sd_countdown_gdsd_fastdllm_L256_20260722_224138, does have one,
+                                   # but that's a different training run, not this one continued)
 CANVASES=(128 256 512)
 THRESHOLDS=(0.5 0.6 0.7 0.8 0.9 0.95 0.99)
 
