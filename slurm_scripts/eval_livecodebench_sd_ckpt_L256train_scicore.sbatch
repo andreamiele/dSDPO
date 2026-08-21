@@ -25,7 +25,7 @@ module load CUDA/13.3
 module load Miniconda3/24.7.1-0
 nvcc --version
 
-cd ~/dSDPO/eval
+cd ~/dSDPO-lcb/eval
 
 source $(conda info --base)/etc/profile.d/conda.sh
 conda activate d1
