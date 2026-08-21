@@ -50,7 +50,7 @@ resume_from_checkpoint: false
 run_name: sd_code_fastdllm_L256_lengrade_target160
 output_dir: checkpoints/sd_code_fastdllm_L256_lengrade_target160
 
-save_steps: 250
+save_steps: 500
 save_strategy: steps
 save_total_limit: 11
 
