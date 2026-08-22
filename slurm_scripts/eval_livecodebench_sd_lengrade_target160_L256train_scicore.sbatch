@@ -18,11 +18,12 @@
 # those earlier, smaller-dataset LCB jobs.
 #SBATCH --job-name=eval_lcb_sd_lengrade_t160_L256train
 #SBATCH --partition=a100
-#SBATCH --exclude=sgc02  # excluded across other eval jobs on this node after CUDA init failures
-                         # (nvidia-smi showed both GPUs idle yet torch.Tensor.to() still failed
-                         # with "device(s) busy or unavailable") -- see
-                         # eval_mbpp_sd_lengrade_target160_L256train_scicore.sbatch. Remove once
-                         # the node is confirmed fixed.
+#SBATCH --exclude=sgc02,sgc01  # excluded across other eval jobs on these nodes after CUDA init
+                         # failures (nvidia-smi showed both GPUs idle yet torch.Tensor.to() /
+                         # torch.cuda.set_device() still failed with "device(s) busy or
+                         # unavailable") -- see eval_mbpp_sd_lengrade_target160_L256train_scicore.sbatch
+                         # for sgc02; sgc01 added 2026-08-22 after this same job hit the identical
+                         # failure there twice in a row. Remove a node once confirmed fixed.
 #SBATCH --time=23:00:00
 #SBATCH --qos=a100-1day
 #SBATCH --gres=gpu:2
