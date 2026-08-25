@@ -44,7 +44,7 @@ MODEL=diffusion-reasoning/gdsd_countdown_llada   # NOT GSAI-ML/LLaDA-8B-Instruct
                                                   # continues from GDSD's own RL-trained Countdown
                                                   # checkpoint, same as every other countdown_gdsd_*
                                                   # run in this roster.
-CHECKPOINTS=(500 1000 1500)
+CHECKPOINTS=(2000 2500)
 CANVASES=(128 256 512)
 THRESHOLDS=(0.5 0.6 0.7 0.8 0.9 0.95 0.99)
 
