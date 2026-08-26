@@ -38,6 +38,7 @@ checkpoints/
 
 # generated eval outputs (regenerable; large generation JSONs)
 eval_results/
+wandb_cache/
 
 # slurm logs
 *.out
