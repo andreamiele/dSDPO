@@ -34,7 +34,7 @@ else
   CVD_ASSIGN=("CUDA_VISIBLE_DEVICES=$GPU_LIST")
 fi
 
-RUNDIR=../diffu-grpo/checkpoints/$RUN_NAME
+RUNDIR=/scicore/home/rothvo/xu0005/dSDPO/checkpoints/$RUN_NAME
 MODEL=/scicore/home/rothvo/xu0005/dSDPO/merged_checkpoints/espo_countdown_llada
 CHECKPOINTS=(500 1000 1500 2000 2500 3000 3500 4000)
 CANVASES=(128 256 512)
@@ -42,7 +42,7 @@ THRESHOLDS=(0.5 0.6 0.7 0.8 0.9 0.95 0.99)
 
 if [ ! -d "$RUNDIR" ]; then
   echo "RUNDIR not found: $RUNDIR"
-  echo "(if the checkpoints live on a different machine, copy diffu-grpo/checkpoints/$RUN_NAME here first, or edit RUNDIR)"
+  echo "(training writes to \$ARTIFACT_DIR/checkpoints/\$RUN_NAME per dsdpo_fast_sd_countdown_espo_L128.sbatch -- check the run name/ARTIFACT_DIR, or edit RUNDIR)"
   exit 1
 fi
 if [ ! -d "$MODEL" ]; then
