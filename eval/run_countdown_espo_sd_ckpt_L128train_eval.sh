@@ -36,7 +36,7 @@ fi
 
 RUNDIR=/scicore/home/rothvo/xu0005/dSDPO/checkpoints/$RUN_NAME
 MODEL=/scicore/home/rothvo/xu0005/dSDPO/merged_checkpoints/espo_countdown_llada
-CHECKPOINTS=(500 1000 1500 2000 2500 3000 3500 4000)
+CHECKPOINTS=(1000 1500 2000 2500)
 CANVASES=(128 256 512)
 THRESHOLDS=(0.5 0.6 0.7 0.8 0.9 0.95 0.99)
 
