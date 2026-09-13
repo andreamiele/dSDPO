@@ -12,6 +12,13 @@
 # passes test whether it generalizes to a shorter/longer canvas than it saw in training. Output
 # dirs are kept separate per canvas (..._ck<step>_L<canvas>/thr<thr>/) so none of the three collide.
 #
+# Thresholds 0.995/0.999/0.9995/0.9999 (beyond the original 0.5-0.99 grid) push toward the
+# fully-sequential limit -- generation_unified.py's fast_dllm path always force-unmasks at least
+# the single highest-confidence token per step even below threshold, so thres -> 1 asymptotically
+# approaches one-token-per-step decoding. Added to see whether accuracy keeps rising toward the
+# ESPO paper's own Countdown numbers as decoding gets more sequential (same extension already
+# applied to the pre-SD baseline in run_countdown_espo_baseline_eval.sh).
+#
 # max_steps=4000 / save_steps=500 in the training config, so checkpoints 500..4000 should all be
 # on disk (save_total_limit=10 keeps all 8).
 #
@@ -38,7 +45,7 @@ RUNDIR=/scicore/home/rothvo/xu0005/dSDPO/checkpoints/$RUN_NAME
 MODEL=/scicore/home/rothvo/xu0005/dSDPO/merged_checkpoints/espo_countdown_llada
 CHECKPOINTS=(1000 1500 2000 2500)
 CANVASES=(128 256 512)
-THRESHOLDS=(0.5 0.6 0.7 0.8 0.9 0.95 0.99)
+THRESHOLDS=(0.5 0.6 0.7 0.8 0.9 0.95 0.99 0.995 0.999 0.9995 0.9999)
 
 if [ ! -d "$RUNDIR" ]; then
   echo "RUNDIR not found: $RUNDIR"

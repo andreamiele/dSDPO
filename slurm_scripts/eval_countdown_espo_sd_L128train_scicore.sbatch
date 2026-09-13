@@ -1,7 +1,10 @@
 #!/bin/bash
 # Runs eval/run_countdown_espo_sd_ckpt_L128train_eval.sh on scicore: fast_dllm threshold sweep
-# (checkpoints 500/1000/.../4000 x canvases 128/256/512 x thresholds 0.5-0.99 = up to 168 combos)
+# (checkpoints 500/1000/.../4000 x canvases 128/256/512 x thresholds 0.5-0.9999 = up to 264 combos)
 # for the L=128-trained countdown ESPO SD checkpoints (sd_countdown_espo_fastdllm_L128_21967206).
+# Thresholds 0.995/0.999/0.9995/0.9999 push toward fully-sequential decoding, to see whether
+# accuracy keeps rising toward the ESPO paper's own Countdown numbers (see the eval script's own
+# header for the mechanism).
 #
 # PRECONDITION: the merged ESPO base checkpoint must already exist at
 # /scicore/home/rothvo/xu0005/dSDPO/merged_checkpoints/espo_countdown_llada (see
