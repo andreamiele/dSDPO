@@ -1,19 +1,23 @@
 #!/bin/bash
-# Baseline accuracy-vs-NFE sweep for the merged WD1 Sudoku checkpoint
-# (diffusion-reasoning/sudoku-wll-neg-pos-2500, a LoRA on GSAI-ML/LLaDA-8B-Instruct, merged via
-# ../diffu-grpo/merge_lora_checkpoint.py), using fast_dllm confidence-threshold decoding -- NOT
-# WD1's own paper protocol (see run_sudoku_wd1_paper_match_local_test.sh for that: fixed-step
-# low_confidence, diffusion_steps=gen_length//2). This sweep is the fast_dllm operating-point
-# frontier for the same checkpoint, same role run_countdown_espo_baseline_eval.sh /
-# run_sudoku_gdsd_baseline_eval.sh play for their own checkpoints.
+# Baseline accuracy-vs-NFE sweep for the merged WD1 Sudoku checkpoint, using fast_dllm
+# confidence-threshold decoding -- NOT WD1's own paper protocol (see
+# run_sudoku_wd1_paper_match_local_test.sh for that: fixed-step low_confidence,
+# diffusion_steps=gen_length//2). This sweep is the fast_dllm operating-point frontier for the
+# same checkpoint, same role run_countdown_espo_baseline_eval.sh / run_sudoku_gdsd_baseline_eval.sh
+# play for their own checkpoints.
 #
 # Cross-canvas: gen_length 128/256/512, block_length=32 throughout (-> 4/8/16 blocks). Threshold
 # grid matches run_sudoku_gdsd_baseline_eval.sh's own convention (0.5-0.95, no 0.99) so results
 # stay directly comparable to the existing GDSD sudoku baseline.
 #
 # PRECONDITION: the merged WD1 checkpoint must already exist at
-# /scicore/home/rothvo/xu0005/dSDPO/merged_checkpoints/wd1_sudoku_2500_llada (merged locally via
-# diffu-grpo/merge_lora_checkpoint.py and transferred to scicore).
+# /scicore/home/rothvo/xu0005/dSDPO/merged_checkpoints/wd1_sudoku_2500_llada -- a single-stage
+# merge of diffusion-reasoning/sudoku-wll-neg-pos-2500 onto raw GSAI-ML/LLaDA-8B-Instruct (no SFT
+# chain -- see run_sudoku_wd1_paper_match_local_test.sh's header for why, and for the important
+# caveat that this checkpoint's own real ceiling is ~25%/23% @256/512, not the paper's 76%/63%
+# headline number, which comes from a more-trained checkpoint that isn't publicly released).
+# Merge locally via diffu-grpo/merge_lora_checkpoint.py and transfer the resulting directory to
+# this path on scicore.
 #
 # Usage:
 #   ./run_sudoku_wd1_baseline_eval.sh [gpu_id,gpu_id]

@@ -7,10 +7,12 @@
 # eval/run_sudoku_wd1_paper_match_local_test.sh) the same way it was done for ESPO Countdown.
 #
 # PRECONDITION: the merged WD1 checkpoint must already exist at
-# /scicore/home/rothvo/xu0005/dSDPO/merged_checkpoints/wd1_sudoku_2500_llada -- merge it locally
-# via diffu-grpo/merge_lora_checkpoint.py (base_model_path=GSAI-ML/LLaDA-8B-Instruct,
-# lora_path=diffusion-reasoning/sudoku-wll-neg-pos-2500) and transfer the resulting directory to
-# this path on scicore.
+# /scicore/home/rothvo/xu0005/dSDPO/merged_checkpoints/wd1_sudoku_2500_llada -- a single-stage
+# merge of diffusion-reasoning/sudoku-wll-neg-pos-2500 onto raw GSAI-ML/LLaDA-8B-Instruct (no SFT
+# chain -- see eval/run_sudoku_wd1_paper_match_local_test.sh's header for why, and for the caveat
+# that this checkpoint's real ceiling is ~25%/23% @256/512, not the paper's 76%/63% headline,
+# which comes from a more-trained checkpoint that isn't publicly released). Merge locally via
+# diffu-grpo/merge_lora_checkpoint.py and transfer the resulting directory to this path on scicore.
 #
 # Idempotent: the underlying script skips any thr dir that already has NUM_GPUS
 # *_generations.json files, so if this hits the walltime before finishing all combos, just

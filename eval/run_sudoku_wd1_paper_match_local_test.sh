@@ -1,8 +1,8 @@
 #!/bin/bash
 # LOCAL test/sanity-check: evaluate the merged WD1 Sudoku checkpoint
-# (diffusion-reasoning/sudoku-wll-neg-pos-2500, a LoRA on GSAI-ML/LLaDA-8B-Instruct, merged via
-# ../diffu-grpo/merge_lora_checkpoint.py into diffu-grpo/checkpoints/merged/wd1_sudoku_2500_llada)
-# using WD1's OWN reported decoding protocol -- not fast_dllm.
+# (diffusion-reasoning/sudoku-wll-neg-pos-2500, a LoRA on GSAI-ML/LLaDA-8B-Instruct -- single-stage
+# merge, no SFT chain: the paper's headline "wd1" numbers are its NO-SFT variant, see below) using
+# WD1's OWN reported decoding protocol -- not fast_dllm.
 #
 # WD1's own eval code (github.com/xiaohangt/wd1, wd1/eval/evalR.py, invoked by
 # eval/run_eval_all.sh) hardcodes remasking="low_confidence" and forces
@@ -18,10 +18,21 @@
 # eval/sudoku.py, so no prompt changes are needed -- our existing --dataset sudoku loader is
 # already the correct one to use.
 #
+# IMPORTANT -- which paper number this checkpoint actually matches: arXiv 2507.08838's v2 (current)
+# Table 1 reports 76.4%/62.8% @256/512 for "wd1" (explicitly the NO-SFT variant -- confirmed from
+# the abstract: "without requiring supervised fine-tuning (SFT)"), after extending training to
+# 12.5K steps. But v1 of the SAME paper (the original technical-report version, before that
+# extended-training update) reports a much lower 25.2%/24.2% for the identical no-SFT setup, and
+# run_eval_all.sh's own checkpoint sweep for Sudoku only goes up to step 5000 -- consistent with
+# the publicly released checkpoint (this one, step 2500) being from that EARLIER, shorter v1 run,
+# not the improved v2/12.5K-step run (which doesn't appear to have a public checkpoint release).
+# Measured locally: 25.34%/22.71% @256/512 -- matches v1's 25.2%/24.2% almost exactly, confirming
+# the merge and eval protocol here are correct; the 76.4%/62.8% headline is simply a different,
+# more-trained checkpoint we don't have access to.
+#
 # This is a LOCAL sanity check (run directly on this workstation's GPUs against the merged
 # checkpoint on local disk), not a scicore sbatch -- just to confirm the merge produced a working
-# checkpoint and to get a first read on WD1's own reported Sudoku accuracy (paper: 76.4% @256,
-# 62.8% @512) before building out the fast_dllm baseline sweep (run_sudoku_wd1_baseline_eval.sh).
+# checkpoint before building out the fast_dllm baseline sweep (run_sudoku_wd1_baseline_eval.sh).
 #
 # Usage:
 #   ./run_sudoku_wd1_paper_match_local_test.sh [gpu_id,gpu_id]
