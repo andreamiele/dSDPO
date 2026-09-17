@@ -1,0 +1,108 @@
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: code              # <-- KodCode-Light-RL-10K, same as self_distill_fastdllm_L256_code.yaml
+                           # (the naive code run this config is a length-graded variant of). NOTE:
+                           # the command line in run_self_distill.sh overrides this yaml field
+                           # (HANDOFF §2 gotcha) -> the sbatch MUST `export DATASET=code`.
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+num_generations: 4
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_code_fastdllm_L256_lengrade_target160_fullsum
+output_dir: checkpoints/sd_code_fastdllm_L256_lengrade_target160_fullsum
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 11
+
+# Diffusion-specific -- identical canvas/prompt budget to the naive code run
+# (self_distill_fastdllm_L256_code.yaml), so ck<N> here is directly comparable to ck<N> there.
+max_completion_length: 256   # L256, same canvas as the naive code checkpoints already evaluated
+                              # on MBPP/HumanEval (sd_code_fastdllm_L256_naive_18139361)
+max_prompt_length: 400       # matches GDSD's own code training script (run_gdsd_llada_code.sh),
+                              # same value as the naive code config
+block_length: 32             # -> 256/32 = 8 blocks
+diffusion_steps: 256          # IGNORED under fast_dllm (data-dependent rollout step-count)
+generation_batch_size: 8
+remasking: fast_dllm
+sd_train_threshold: 0.9
+sd_per_rollout_t: false      # irrelevant here -- only used by the sd_use_mc=true t-sampler
+sd_robust_correctness: false  # gsm8k-only flag; inert for code
+sd_exclude_eos: false
+sd_include_padding: false
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.0                    # kept at 0.0, matching self_distill_fastdllm_L256_code_lengrade_target160.yaml
+                              # exactly -- sd_use_mc is the ONLY variable changed relative to that config,
+                              # so any accuracy/NFE delta on MBPP/HumanEval can be attributed to it cleanly.
+epsilon: 0.5
+num_iterations: 4
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+
+# Ablation: full multi-timestep SD objective instead of the 1-draw Monte-Carlo estimate used by
+# every other config in this repo. Sums (then averages) the SD loss over EVERY denoising step
+# t=0..T-1 instead of one random t per rollout per update -- an exact E_t[loss_t] rather than
+# sd_mc_samples(=1)'s unbiased-but-noisy single-draw estimate. T is data-dependent under fast_dllm
+# (not the nominal diffusion_steps=256 above), so this is roughly T-times more expensive per
+# optimizer step than the sd_use_mc=true baseline, and holds T forward graphs (not K=1) until
+# backward -- expect substantially higher peak activation memory too. per_device_train_batch_size/
+# num_generations/generation_batch_size are all UNCHANGED from
+# self_distill_fastdllm_L256_code_lengrade_target160.yaml (sd_use_mc is the ONLY variable
+# changed) -- the higher memory footprint is handled by requesting a bigger GPU in the sbatch
+# instead of shrinking the batch, to keep this a clean single-variable ablation. See the sbatch
+# for the matching walltime bump (qos=a100-1week) needed to reach the same ck2500 step budget as
+# that baseline under this much higher per-step cost.
+sd_use_mc: false
+sd_raw_rewards: true          # required for sd_length_penalty to have any effect (self_distill_trainer.py:
+                               # "if sd_length_penalty > 0.0 and self.sd_raw_rewards")
+
+sd_teacher_reg: none          # pure naive SD: no SDPO-style trust-region teacher regularization
+sd_teacher_mix: 0.05
+sd_divergence: jsd
+sd_jsd_beta: 0.5
+
+# Length-graded raw-reward SD weight -- identical to self_distill_fastdllm_L256_code_lengrade_target160.yaml.
+sd_length_penalty: 1.0
+sd_length_target: 160
