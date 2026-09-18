@@ -34,12 +34,19 @@ logging_steps: 1
 learning_rate: 3e-6
 lr_scheduler_type: constant_with_warmup
 
-num_generations: 4
+# Memory fallback: 2x H200 still OOM'd at the unchanged batch size. A code-level O(1)-memory fix
+# was rejected (DeepSpeed ZeRO-2 makes manual per-step backward unsafe -- risks silently wrong
+# gradients, see chat). So: num_generations/per_device_train_batch_size dropped 4 -> 2 together
+# (kept equal, avoids cross-prompt padding), gradient_accumulation_steps 4 -> 8 to compensate
+# (same prompts/optimizer-step as the target160 baseline). num_generations is now a second
+# changed variable vs that baseline -- a memory compromise, not a design choice. If this still
+# OOMs, next step is 1 / grad_accum 16.
+num_generations: 2
 num_train_epochs: 1
 
 per_device_eval_batch_size: 1
-per_device_train_batch_size: 4
-gradient_accumulation_steps: 4
+per_device_train_batch_size: 2
+gradient_accumulation_steps: 8
 
 gradient_checkpointing: false
 gradient_checkpointing_kwargs:
@@ -81,19 +88,11 @@ num_iterations: 4
 sd_top_k_cache: 32
 sd_lambda: 1.0
 
-# Ablation: full multi-timestep SD objective instead of the 1-draw Monte-Carlo estimate used by
-# every other config in this repo. Sums (then averages) the SD loss over EVERY denoising step
-# t=0..T-1 instead of one random t per rollout per update -- an exact E_t[loss_t] rather than
-# sd_mc_samples(=1)'s unbiased-but-noisy single-draw estimate. T is data-dependent under fast_dllm
-# (not the nominal diffusion_steps=256 above), so this is roughly T-times more expensive per
-# optimizer step than the sd_use_mc=true baseline, and holds T forward graphs (not K=1) until
-# backward -- expect substantially higher peak activation memory too. per_device_train_batch_size/
-# num_generations/generation_batch_size are all UNCHANGED from
-# self_distill_fastdllm_L256_code_lengrade_target160.yaml (sd_use_mc is the ONLY variable
-# changed) -- the higher memory footprint is handled by requesting a bigger GPU in the sbatch
-# instead of shrinking the batch, to keep this a clean single-variable ablation. See the sbatch
-# for the matching walltime bump (qos=a100-1week) needed to reach the same ck2500 step budget as
-# that baseline under this much higher per-step cost.
+# Ablation: full multi-timestep SD objective (sum over every denoising step t=0..T-1, an exact
+# E_t[loss_t]) instead of the 1-draw Monte-Carlo estimate used everywhere else in this repo.
+# T-times more expensive per step, holds T forward graphs until backward -- see the batch-size
+# comment above for why even 2x H200 needed the batch shrunk. See the sbatch for the matching
+# walltime bump.
 sd_use_mc: false
 sd_raw_rewards: true          # required for sd_length_penalty to have any effect (self_distill_trainer.py:
                                # "if sd_length_penalty > 0.0 and self.sd_raw_rewards")

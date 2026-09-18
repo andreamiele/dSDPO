@@ -7,13 +7,11 @@
 # delta on MBPP/HumanEval isolates the MC-vs-full-sum objective choice cleanly. See the yaml
 # (self_distill_fastdllm_L256_code_lengrade_target160_fullsum.yaml) for the full writeup.
 #
-# COST WARNING: summing the SD loss over every denoising step t=0..T-1 (T data-dependent under
-# fast_dllm) instead of 1 random draw is roughly T-times more expensive per optimizer step, and
-# holds T forward graphs (not 1) until backward -- expect much higher peak activation memory too.
-# Bumped to qos=a100-1week (vs the MC sibling's 23h/a100-1day) to have a realistic shot at reaching
-# the same ck2500 step budget. If this still doesn't finish or OOMs on 2x80G at
-# per_device_train_batch_size=4, see the yaml's fallback notes (lower per_device_train_batch_size /
-# raise gradient_accumulation_steps, or move to a higher-memory partition e.g. h200).
+# COST WARNING: T-times more expensive per step than the MC baseline (T = denoising steps, data-
+# dependent). Even 2x H200 OOM'd at the unchanged batch size, so the yaml now drops
+# per_device_train_batch_size/num_generations 4 -> 2 (grad_accum 4 -> 8 to compensate) -- see the
+# yaml for why (a code-level fix was rejected, DeepSpeed ZeRO-2 makes it unsafe). Next fallback if
+# this still OOMs: 1 / grad_accum 16.
 #SBATCH --job-name=sd_code_L256_lengrade_t160_fullsum
 #SBATCH --partition=h200
 #SBATCH --time=2-00:00:00
