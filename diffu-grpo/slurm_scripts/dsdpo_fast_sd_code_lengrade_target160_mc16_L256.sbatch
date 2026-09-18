@@ -37,6 +37,10 @@ export LOGDIR="$ARTIFACT_DIR/checkpoints"
 export WANDB_DIR="$ARTIFACT_DIR/wandb"
 export WANDB_PROJECT=huggingface   # same wandb project as the other runs, so they group together
 
+# K=16 and K=8 both OOM'd on 2x H200 (K=8 was right at the edge: "tried to allocate 42 MiB, 22
+# MiB free"). Per the error message's own suggestion, in case any of the shortfall is fragmentation.
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+
 export DATASET=code
 export CONFIG=slurm_scripts/self_distill_fastdllm_L256_code_lengrade_target160_mc16.yaml
 export RUN_PREFIX=sd_code_fastdllm_L256_lengrade_target160_mc16

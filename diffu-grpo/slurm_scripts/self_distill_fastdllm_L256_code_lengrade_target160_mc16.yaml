@@ -82,13 +82,14 @@ sd_top_k_cache: 32
 sd_lambda: 1.0
 
 # Ablation: originally the EXACT full-sum objective (sd_use_mc: false), abandoned after OOM even
-# at reduced batch (see chat). Downgraded to sd_mc_samples=16 as an approximation -- still OOM'd
-# on 2x H200 at this batch size, since sd_use_mc=true's K draws use the same accumulate-then-
-# backward-once pattern as the full-sum T loop (K forward graphs held simultaneously). Halved to
-# K=8 as the next step down. If this still OOMs, keep halving (4, 2...) -- each K is still an
-# unbiased estimate of E_t[loss_t], just noisier than a larger K.
+# at reduced batch. Downgraded to sd_mc_samples, K draws using the same accumulate-then-backward-
+# once pattern as the full-sum T loop (K forward graphs held simultaneously). K=16 and K=8 both
+# OOM'd on 2x H200 -- K=8's error was "tried to allocate 42 MiB, 22 MiB free" (139.66/139.80 GiB
+# used), i.e. right at the edge, not a large margin -- so only a small trim to K=6 this time
+# (not another halving) plus PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True in the sbatch. If
+# this still OOMs, drop further (4, 2...).
 sd_use_mc: true
-sd_mc_samples: 8
+sd_mc_samples: 6
 sd_raw_rewards: true          # required for sd_length_penalty to have any effect (self_distill_trainer.py:
                                # "if sd_length_penalty > 0.0 and self.sd_raw_rewards")
 
