@@ -34,19 +34,12 @@ logging_steps: 1
 learning_rate: 3e-6
 lr_scheduler_type: constant_with_warmup
 
-# Memory fallback: 2x H200 still OOM'd at the unchanged batch size. A code-level O(1)-memory fix
-# was rejected (DeepSpeed ZeRO-2 makes manual per-step backward unsafe -- risks silently wrong
-# gradients, see chat). So: num_generations/per_device_train_batch_size dropped 4 -> 2 together
-# (kept equal, avoids cross-prompt padding), gradient_accumulation_steps 4 -> 8 to compensate
-# (same prompts/optimizer-step as the target160 baseline). num_generations is now a second
-# changed variable vs that baseline -- a memory compromise, not a design choice. If this still
-# OOMs, next step is 1 / grad_accum 16.
-num_generations: 2
+num_generations: 4
 num_train_epochs: 1
 
 per_device_eval_batch_size: 1
-per_device_train_batch_size: 2
-gradient_accumulation_steps: 8
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
 
 gradient_checkpointing: false
 gradient_checkpointing_kwargs:
@@ -54,8 +47,8 @@ gradient_checkpointing_kwargs:
 
 resume_from_checkpoint: false
 
-run_name: sd_code_fastdllm_L256_lengrade_target160_fullsum
-output_dir: checkpoints/sd_code_fastdllm_L256_lengrade_target160_fullsum
+run_name: sd_code_fastdllm_L256_lengrade_target160_mc16
+output_dir: checkpoints/sd_code_fastdllm_L256_lengrade_target160_mc16
 
 save_steps: 500
 save_strategy: steps
@@ -79,8 +72,8 @@ sd_include_padding: false
 random_masking: true
 p_mask_prompt: 0.15
 beta: 0.0                    # kept at 0.0, matching self_distill_fastdllm_L256_code_lengrade_target160.yaml
-                              # exactly -- sd_use_mc is the ONLY variable changed relative to that config,
-                              # so any accuracy/NFE delta on MBPP/HumanEval can be attributed to it cleanly.
+                              # exactly -- sd_mc_samples is the ONLY variable changed relative to that
+                              # config (1 -> 16), so any accuracy/NFE delta on MBPP/HumanEval isolates it.
 epsilon: 0.5
 num_iterations: 4
 
@@ -88,12 +81,17 @@ num_iterations: 4
 sd_top_k_cache: 32
 sd_lambda: 1.0
 
-# Ablation: full multi-timestep SD objective (sum over every denoising step t=0..T-1, an exact
-# E_t[loss_t]) instead of the 1-draw Monte-Carlo estimate used everywhere else in this repo.
-# T-times more expensive per step, holds T forward graphs until backward -- see the batch-size
-# comment above for why even 2x H200 needed the batch shrunk. See the sbatch for the matching
-# walltime bump.
-sd_use_mc: false
+# Ablation: was originally the EXACT full-sum objective (sd_use_mc: false, sum over every t=0..T-1)
+# -- abandoned after 2x H200 OOM'd even at per_device_train_batch_size=2, because T (fast_dllm
+# denoising steps, data-dependent) is large enough that holding T forward graphs is unbounded, not
+# just "big". A code-level O(1)-memory fix (per-step backward+free) was also rejected: DeepSpeed
+# ZeRO-2 makes manual per-step backward calls unsafe (risks silently desynced gradients, see chat).
+# Settled on this instead: sd_mc_samples=16 -- still an unbiased estimate of E_t[loss_t] (16
+# independent random t draws, averaged), much closer to the true full sum than the default K=1,
+# at a known/bounded ~16x memory cost (same O(K) pattern as K=1, just K=16) instead of unbounded
+# O(T). NOT the exact full-sum objective anymore -- a strong MC approximation of it.
+sd_use_mc: true
+sd_mc_samples: 16
 sd_raw_rewards: true          # required for sd_length_penalty to have any effect (self_distill_trainer.py:
                                # "if sd_length_penalty > 0.0 and self.sd_raw_rewards")
 
