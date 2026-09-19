@@ -1,0 +1,113 @@
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: /scicore/home/rothvo/xu0005/dSDPO/merged_checkpoints/espo_code_llada
+# ^ GSAI-ML/ESPO-Code with GSAI-ML/LLaDA-8B-Instruct's tokenizer attached, same as
+# self_distill_fastdllm_code_espo_L256.yaml (the naive ESPO-Code run this config is a
+# length-graded variant of) -- see that file's header for how the checkpoint was prepared.
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: code              # <-- KodCode-Light-RL-10K, same as self_distill_fastdllm_code_espo_L256.yaml
+                           # and self_distill_fastdllm_L256_code_lengrade_target160.yaml (the
+                           # non-ESPO length-graded precedent this config mirrors). NOTE: the
+                           # command line in run_self_distill.sh overrides this yaml field
+                           # (HANDOFF §2 gotcha) -- irrelevant here since this sbatch bypasses
+                           # run_self_distill.sh entirely (model_path must be overridden), but the
+                           # sbatch still passes --dataset $DATASET explicitly to be safe.
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+num_generations: 4
+num_train_epochs: 1
+max_steps: 5000  # same cap as self_distill_fastdllm_code_espo_L256.yaml -- length-grading is the
+                 # only variable changed relative to that run, so ck<N> stays directly comparable
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_code_espo_fastdllm_L256_lengrade_target160
+output_dir: checkpoints/sd_code_espo_fastdllm_L256_lengrade_target160
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 10
+
+# Diffusion-specific -- identical canvas/prompt budget to the naive ESPO-Code run
+# (self_distill_fastdllm_code_espo_L256.yaml), so ck<N> here is directly comparable to ck<N> there.
+max_completion_length: 256   # L256, same canvas as the naive ESPO-Code run
+max_prompt_length: 400       # matches GDSD's own code training script (run_gdsd_llada_code.sh),
+                              # same value as the naive ESPO-Code config
+block_length: 32             # -> 256/32 = 8 blocks
+diffusion_steps: 256          # IGNORED under fast_dllm (data-dependent rollout step-count)
+generation_batch_size: 8
+remasking: fast_dllm
+sd_train_threshold: 0.9
+sd_per_rollout_t: false
+sd_robust_correctness: false  # gsm8k-only flag; inert for code
+sd_exclude_eos: false
+sd_include_padding: false
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.0                    # kept at 0.0 (no KL-to-reference trust region), matching the naive
+                              # ESPO-Code run exactly -- length-grading is the ONLY variable changed,
+                              # so any accuracy/NFE delta can be attributed to it cleanly (same
+                              # reasoning as self_distill_fastdllm_L256_code_lengrade_target160.yaml;
+                              # the GSM8K/MATH lengrade precedents use beta=0.04 instead, but that's
+                              # an orthogonal choice for those tasks, not a lengrade requirement).
+epsilon: 0.5
+num_iterations: 4
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
+sd_raw_rewards: true          # required for sd_length_penalty to have any effect
+                              # (self_distill_trainer.py: "if sd_length_penalty > 0.0 and self.sd_raw_rewards")
+
+sd_teacher_reg: none          # no SDPO-style trust-region teacher regularization
+sd_teacher_mix: 0.05
+sd_divergence: jsd
+sd_jsd_beta: 0.5
+
+# Length-graded raw-reward SD weight (same mechanism and same target=160 as
+# self_distill_fastdllm_L256_code_lengrade_target160.yaml -- the non-ESPO code precedent -- and
+# the GSM8K L=256 fix, self_distill_fastdllm_L256_lengrade.yaml). Down-weights over-long CORRECT
+# rollouts as SD teachers so self-distillation sharpens toward SHORT-correct decoding instead of
+# canvas-filling. Factor = max(0, 1 - lambda*(len - target) / (canvas - target)); lambda=1.0 -> a
+# rollout at the L=256 cap gets SD weight 0.
+#
+# target=160 reused as-is from the non-ESPO code precedent rather than re-tuned for the ESPO-Code
+# starting point -- keeps this a clean "same recipe, different base checkpoint" comparison against
+# that run, same way the ESPO/GDSD countdown configs share hyperparameters and only swap model_path.
+sd_length_penalty: 1.0
+sd_length_target: 160

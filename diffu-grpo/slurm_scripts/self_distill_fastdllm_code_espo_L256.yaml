@@ -1,0 +1,93 @@
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: /scicore/home/rothvo/xu0005/dSDPO/merged_checkpoints/espo_code_llada
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: code              # <-- KodCode-Light-RL-10K (data_utils.get_code_questions), same
+                           # training-only code dataset as self_distill_fastdllm_L256_code.yaml
+                           # (the non-ESPO code SD baseline) -- only model_path/run_name/output_dir
+                           # differ from that file. See its own header comment for the full note on
+                           # KodCode vs. GDSD's AceCode-87K training set.
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+num_generations: 4
+num_train_epochs: 1
+max_steps: 5000  # overrides num_train_epochs -- matches the ESPO/GDSD countdown configs' cap
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_code_espo_fastdllm_L256
+output_dir: checkpoints/sd_code_espo_fastdllm_L256
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 10
+
+# Diffusion-specific -- identical to self_distill_fastdllm_L256_code.yaml
+max_completion_length: 256   # <-- the L256 canvas, matching the ESPO/GDSD countdown convention
+max_prompt_length: 400       # KodCode problem statements run longer than GSM8K/countdown; 400
+                              # matches GDSD's own code training script (run_gdsd_llada_code.sh)
+block_length: 32             # -> 256/32 = 8 blocks
+diffusion_steps: 256          # IGNORED under fast_dllm (data-dependent rollout step-count)
+generation_batch_size: 8
+remasking: fast_dllm
+sd_train_threshold: 0.9
+sd_per_rollout_t: false
+sd_robust_correctness: false  # gsm8k-only flag (env var read by correctness_reward_func); inert for code
+sd_exclude_eos: false
+sd_include_padding: false
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.0                    # pure naive SD: no policy-vs-reference KL trust region (see
+                              # self_distill_trainer.py _sd_loss_at_step) -- byte-identical no-op
+epsilon: 0.5
+num_iterations: 4
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
+sd_raw_rewards: true          # gate the SD loss by the (non-negative) composite code reward --
+                              # xmlcount_reward_func + coding_reward_func fraction-of-tests-passed;
+                              # neither reward function name contains "correctness", so
+                              # self_distill_trainer.py falls back to the composite reward as the
+                              # weighting signal (same fallback path already used for
+                              # countdown/sudoku's single-reward tasks) -- no code change needed.
+
+sd_teacher_reg: none          # pure naive SD: no SDPO-style trust-region teacher regularization
+sd_teacher_mix: 0.05
+sd_divergence: jsd
+sd_jsd_beta: 0.5
