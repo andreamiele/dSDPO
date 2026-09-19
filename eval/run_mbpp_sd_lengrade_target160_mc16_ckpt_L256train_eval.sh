@@ -14,7 +14,8 @@
 # 128/512 test whether it generalizes to a shorter/longer canvas than it saw in training. Output
 # dirs are kept separate per canvas (..._ck<step>_L<canvas>/thr<thr>/) so none of the three collide.
 #
-# Only checkpoints 2000/2500/3000 are evaluated (per request), not the full set on disk.
+# Checkpoints 500/1000/1500/2000/2500/3000 are evaluated; any not actually on disk are skipped
+# (missing-checkpoint check further down).
 #
 # Base model is the plain instruct checkpoint (GSAI-ML/LLaDA-8B-Instruct) + LoRA adapter.
 #
@@ -41,7 +42,7 @@ else
 fi
 
 MODEL=GSAI-ML/LLaDA-8B-Instruct
-CHECKPOINTS=(2000 2500 3000)
+CHECKPOINTS=(500 1000 1500 2000 2500 3000)
 CANVASES=(128 256 512)
 THRESHOLDS=(0.5 0.6 0.7 0.8 0.9 0.95 0.99)
 
