@@ -38,6 +38,11 @@ export HF_HOME="$ARTIFACT_DIR/hf_cache"
 # openai/openai_humaneval DATASET are both already cached under this HF_HOME from earlier
 # HumanEval evals.
 
+# faulthandler: cheap insurance against a raw-SIGSEGV crash with no Python traceback (seen once
+# already on job submitted 2026-09-19, exitcode -11 ~1 min after launch, before any generation
+# output -- likely a flaky node, but this at least gets a traceback on the next occurrence).
+export PYTHONFAULTHANDLER=1
+
 echo "==== GPU diagnostic ===="
 echo "SLURM_JOB_ID=$SLURM_JOB_ID  SLURM_JOB_NODELIST=$SLURM_JOB_NODELIST  SLURM_GPUS_ON_NODE=${SLURM_GPUS_ON_NODE:-<unset>}"
 echo "CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-<unset>}"
