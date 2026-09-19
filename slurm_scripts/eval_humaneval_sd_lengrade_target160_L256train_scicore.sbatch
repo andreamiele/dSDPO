@@ -1,8 +1,13 @@
 #!/bin/bash
 # Runs eval/run_humaneval_sd_lengrade_target160_ckpt_L256train_eval.sh on scicore: HumanEval pass@1
-# fast_dllm threshold sweep (checkpoints 250/500/.../2000 x canvases 128/256/512 x thresholds
-# 0.5-0.99 = up to 168 combos) for the length-graded code checkpoint at
-# /scicore/home/rothvo/xu0005/dSDPO/checkpoints/sd_code_fastdllm_L256_lengrade_target160_19562328.
+# fast_dllm threshold sweep (checkpoints 500/1000/1500 ONLY x canvases 128/256/512 x thresholds
+# 0.5-0.99) for the length-graded code checkpoint at
+# /scicore/home/rothvo/xu0005/dSDPO/checkpoints/sd_code_fastdllm_L256_lengrade_target160_21047839
+# -- the retrain of run 19562328 with the checkpoint-retention fix (see the driver script's header
+# for why). ck2000+ are deliberately NOT included here -- 19562328 already has real eval data for
+# those under its own directory name, and since RUN_NAME here resolves to 21047839, the
+# idempotency check can't see that existing data to skip against -- including them would
+# redundantly re-run the full sweep instead.
 #
 # Idempotent: the script skips any thr dir that already has NUM_GPUS *_generations.json files, so
 # if this hits the walltime before finishing all combos, just resubmit -- it picks up where it
@@ -38,6 +43,10 @@ export HF_HOME="$ARTIFACT_DIR/hf_cache"
 # NOTE: no HF_HUB_OFFLINE here. The base MODEL (GSAI-ML/LLaDA-8B-Instruct) and the
 # openai/openai_humaneval DATASET are both already cached under this HF_HOME from the naive run's
 # HumanEval eval -- see eval_code_sd_L256train_scicore.sbatch's note if that's no longer true.
+
+# faulthandler: cheap insurance against a raw-SIGSEGV crash with no Python traceback (seen once
+# on the mc16 HumanEval eval job, exitcode -11 ~1 min after launch).
+export PYTHONFAULTHANDLER=1
 
 echo "==== GPU diagnostic ===="
 echo "SLURM_JOB_ID=$SLURM_JOB_ID  SLURM_JOB_NODELIST=$SLURM_JOB_NODELIST  SLURM_GPUS_ON_NODE=${SLURM_GPUS_ON_NODE:-<unset>}"

@@ -6,6 +6,14 @@
 # evaluated on the held-out HumanEval benchmark (164 problems, never trained on). Same convention
 # as run_code_sd_ckpt_L256train_eval.sh (the naive run's HumanEval eval), just pointed at this run.
 #
+# RUNDIR points at 21047839, a fresh independent retrain of this exact config (NOT the original
+# 19562328 run) -- 19562328 used save_steps=250 with save_total_limit=11, which rotated
+# checkpoint-500/1000/1500 off disk before slower evals (LiveCodeBench) could reach them; 21047839
+# uses the checkpoint-retention fix from commit be30d54 (save_steps 250->500) so those early
+# checkpoints survive. 19562328's own eval_results (ck2000/2500/3000/3500, real data already
+# scored) are untouched under their old "..._19562328_..." directory names -- this script now
+# writes new results under "..._21047839_..." instead, so the two runs' data don't collide/mix.
+#
 # Cross-canvas: each checkpoint is evaluated separately at gen_length 128, 256, AND 512
 # (block_length=32 throughout -- 4/8/16 blocks respectively), same convention as the naive run's
 # eval scripts: this run was trained at L=256, so 128/512 test whether it generalizes to a
@@ -20,7 +28,7 @@
 set -e
 cd "$(dirname "$0")"
 
-RUNDIR=/scicore/home/rothvo/xu0005/dSDPO/checkpoints/sd_code_fastdllm_L256_lengrade_target160_19562328
+RUNDIR=/scicore/home/rothvo/xu0005/dSDPO/checkpoints/sd_code_fastdllm_L256_lengrade_target160_21047839
 RUN_NAME=$(basename "$RUNDIR")
 GPU_LIST=${1:-0,1}
 NUM_GPUS=$(( $(grep -o "," <<< "$GPU_LIST" | wc -l) + 1 ))
@@ -38,8 +46,11 @@ else
 fi
 
 MODEL=GSAI-ML/LLaDA-8B-Instruct
-CHECKPOINTS=(2000 2500 3000 3500)  # all checkpoints on disk as of this writing;
-                                                     # extend as later ones land
+CHECKPOINTS=(500 1000 1500)  # ONLY the checkpoints this retrain exists to recover -- ck2000+
+                              # already have real eval data under 19562328's directory name, and
+                              # RUN_NAME here resolves to 21047839's (no existing generations to
+                              # match against), so including them would redundantly re-run the
+                              # full sweep instead of being skipped as "already done"
 CANVASES=(128 256 512)
 THRESHOLDS=(0.5 0.6 0.7 0.8 0.9 0.95 0.99)
 

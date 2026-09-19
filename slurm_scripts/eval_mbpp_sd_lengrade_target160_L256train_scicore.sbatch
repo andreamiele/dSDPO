@@ -1,11 +1,15 @@
 #!/bin/bash
 # Runs eval/run_mbpp_sd_lengrade_target160_ckpt_L256train_eval.sh on scicore: MBPP (sanitized
-# test split) pass@1 fast_dllm threshold sweep (checkpoints 250/500/.../2000 x canvases
-# 128/256/512 x thresholds 0.5-0.99 = up to 168 combos) for the length-graded code checkpoint at
-# /scicore/home/rothvo/xu0005/dSDPO/checkpoints/sd_code_fastdllm_L256_lengrade_target160_19562328
-# -- the exact same checkpoints already targeted for HumanEval by
-# eval_humaneval_sd_lengrade_target160_L256train_scicore.sbatch, now scored against MBPP as a second
-# held-out benchmark (never trained on, same as HumanEval).
+# test split) pass@1 fast_dllm threshold sweep (checkpoints 500/1000/1500 ONLY x canvases
+# 128/256/512 x thresholds 0.5-0.99) for the length-graded code checkpoint at
+# /scicore/home/rothvo/xu0005/dSDPO/checkpoints/sd_code_fastdllm_L256_lengrade_target160_21047839
+# -- the retrain of run 19562328 with the checkpoint-retention fix (see the driver script's header
+# for why). ck2000+ are deliberately NOT included here -- 19562328 already has real eval data for
+# those under its own directory name, and since RUN_NAME here resolves to 21047839, the
+# idempotency check can't see that existing data to skip against -- including them would
+# redundantly re-run the full sweep instead. Same checkpoints already targeted for HumanEval by
+# eval_humaneval_sd_lengrade_target160_L256train_scicore.sbatch, now scored against MBPP as a
+# second held-out benchmark (never trained on, same as HumanEval).
 #
 # Idempotent: the script skips any thr dir that already has NUM_GPUS *_generations.json files, so
 # if this hits the walltime before finishing all combos, just resubmit -- it picks up where it
