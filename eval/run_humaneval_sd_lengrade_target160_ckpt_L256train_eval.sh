@@ -4,7 +4,7 @@
 # dsdpo_fast_sd_code_lengrade_target160_L256.sbatch, L=256 canvas, sd_length_penalty=1.0,
 # sd_length_target=160 -- the ONLY change vs the naive run this is a length-graded variant of),
 # evaluated on the held-out HumanEval benchmark (164 problems, never trained on). Same convention
-# as run_code_sd_ckpt_L256train_eval.sh (the naive run's HumanEval eval), just pointed at this run.
+# as run_humaneval_sd_ckpt_L256train_eval.sh (the naive run's HumanEval eval), just pointed at this run.
 #
 # RUNDIR points at 21047839, a fresh independent retrain of this exact config (NOT the original
 # 19562328 run) -- 19562328 used save_steps=250 with save_total_limit=11, which rotated
@@ -37,7 +37,7 @@ MASTER_PORT=29823
 # Only pin CUDA_VISIBLE_DEVICES for local workstation runs, where you're manually picking free GPU
 # ids. Under SLURM, --gres=gpu already restricts/manages this job's GPU visibility -- clobbering it
 # with a hardcoded/passed-in device list can point the job at GPUs allocated to someone else's job
-# (same convention as run_code_sd_ckpt_L256train_eval.sh). $GPU_LIST is still used for NUM_GPUS's
+# (same convention as run_humaneval_sd_ckpt_L256train_eval.sh). $GPU_LIST is still used for NUM_GPUS's
 # count either way.
 if [ -n "$SLURM_JOB_ID" ]; then
   CVD_ASSIGN=()
@@ -67,7 +67,7 @@ run_eval () {  # $1=ckpt_dir  $2=ckpt_step  $3=canvas  $4=thr
     echo "---- ck${STEP} L=${CANVAS} thr=${THR} already done, skipping ----"; return 0
   fi
   # Larger canvas -> larger per-sample activation footprint; match the batch_size=4-at-L512
-  # precedent from run_code_sd_ckpt_L256train_eval.sh to avoid OOM.
+  # precedent from run_humaneval_sd_ckpt_L256train_eval.sh to avoid OOM.
   local BS=8
   [ "$CANVAS" -gt 256 ] && BS=4
   echo "================ HumanEval | ${RUN_NAME} ck${STEP} | thr=${THR} | L=${CANVAS} ================"

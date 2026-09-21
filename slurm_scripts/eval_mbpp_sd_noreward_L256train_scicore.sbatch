@@ -15,7 +15,7 @@
 #SBATCH --exclude=sgc02  # excluded across other eval jobs on this node after CUDA init failures
                          # (nvidia-smi showed both GPUs idle yet torch.Tensor.to() still failed
                          # with "device(s) busy or unavailable") -- see
-                         # eval_code_sd_L256train_scicore.sbatch. Remove once the node is
+                         # eval_humaneval_sd_L256train_scicore.sbatch. Remove once the node is
                          # confirmed fixed.
 #SBATCH --time=23:00:00
 #SBATCH --qos=a100-1day

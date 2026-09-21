@@ -3,7 +3,7 @@
 # on MBPP (sanitized test split), at gen_length 128/256/512.
 #
 # Companion to run_mbpp_baseline_eval.sh (the fast_dllm confidence-threshold sweep) and the
-# MBPP twin of run_code_baseline_low_confidence_eval.sh: reproduces GDSD's own eval protocol
+# MBPP twin of run_humaneval_baseline_low_confidence_eval.sh: reproduces GDSD's own eval protocol
 # (local checkout: ~/GDSD/math_eval/llada_eval/eval_llada.py) -- remasking=low_confidence,
 # diffusion_steps = gen_length // 2, temperature=0, no early exit -- same convention as
 # run_countdown_gdsd_paper_match_L128/L256/L512_low_confidence_eval.sh. Gives a fixed-step
@@ -18,7 +18,7 @@
 # Idempotent: skips any T dir that already has NUM_GPUS *_generations.json files.
 #
 # Local workstation only -- no scicore sbatch wrapper (matches
-# run_code_baseline_low_confidence_eval.sh, which also has none).
+# run_humaneval_baseline_low_confidence_eval.sh, which also has none).
 #
 # Usage:
 #   ./run_mbpp_baseline_low_confidence_eval.sh [gpu_id,gpu_id]

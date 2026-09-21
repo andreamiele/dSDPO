@@ -11,7 +11,7 @@
 #
 # Idempotent: the script skips any thr dir that already has NUM_GPUS *_generations.json files, so
 # if this hits the walltime before finishing all combos, just resubmit -- it picks up where it
-# left off (same pattern as the naive run's eval_code_sd_L256train_scicore.sbatch).
+# left off (same pattern as the naive run's eval_humaneval_sd_L256train_scicore.sbatch).
 #SBATCH --job-name=eval_humaneval_sd_lengrade_t160_L256train
 #SBATCH --partition=a100
 #SBATCH --exclude=sgc02  # job 18336059 crashed here: nvidia-smi showed both GPUs idle
@@ -42,7 +42,7 @@ ARTIFACT_DIR=/scicore/home/rothvo/xu0005/dSDPO
 export HF_HOME="$ARTIFACT_DIR/hf_cache"
 # NOTE: no HF_HUB_OFFLINE here. The base MODEL (GSAI-ML/LLaDA-8B-Instruct) and the
 # openai/openai_humaneval DATASET are both already cached under this HF_HOME from the naive run's
-# HumanEval eval -- see eval_code_sd_L256train_scicore.sbatch's note if that's no longer true.
+# HumanEval eval -- see eval_humaneval_sd_L256train_scicore.sbatch's note if that's no longer true.
 
 # faulthandler: cheap insurance against a raw-SIGSEGV crash with no Python traceback (seen once
 # on the mc16 HumanEval eval job, exitcode -11 ~1 min after launch).

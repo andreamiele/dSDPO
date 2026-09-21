@@ -3,7 +3,7 @@
 # fast_dllm threshold sweep (checkpoints 500/1000/1500 x canvases 128/256/512 x thresholds
 # 0.5-0.99 = up to 63 combos) for the L=256-trained, pure-naive-SD code checkpoint at
 # /scicore/home/rothvo/xu0005/dSDPO/checkpoints/sd_code_fastdllm_L256_naive_18139361 -- the exact
-# same checkpoints already evaluated on HumanEval by eval_code_sd_L256train_scicore.sbatch, now
+# same checkpoints already evaluated on HumanEval by eval_humaneval_sd_L256train_scicore.sbatch, now
 # scored against MBPP as a second held-out benchmark (MBPP is never trained on here, same as
 # HumanEval -- see self_distill_fastdllm_L256_code.yaml's header comment).
 #
@@ -15,7 +15,7 @@
 #SBATCH --exclude=sgc02  # excluded across other eval jobs on this node after CUDA init failures
                          # (nvidia-smi showed both GPUs idle yet torch.Tensor.to() still failed
                          # with "device(s) busy or unavailable") -- see
-                         # eval_code_sd_L256train_scicore.sbatch. Remove once the node is
+                         # eval_humaneval_sd_L256train_scicore.sbatch. Remove once the node is
                          # confirmed fixed.
 #SBATCH --time=23:00:00
 #SBATCH --qos=a100-1day
@@ -42,7 +42,7 @@ export HF_HOME="$ARTIFACT_DIR/hf_cache"
 # cached (this checkpoint was itself trained from it under this same HF_HOME), but eval.py also
 # has to download the mbpp ("sanitized" config) DATASET from the Hub -- a separate resource that
 # has never been fetched on scicore before (only openai/openai_humaneval has). Per the identical
-# lesson learned in eval_code_sd_L256train_scicore.sbatch, a prior HF_HUB_OFFLINE=1 attempt failed
+# lesson learned in eval_humaneval_sd_L256train_scicore.sbatch, a prior HF_HUB_OFFLINE=1 attempt failed
 # with "ConnectionError: ... OfflineModeIsEnabled" on exactly this kind of not-yet-cached dataset
 # load. Let this job fetch it once; it'll be cached under $HF_HOME after.
 

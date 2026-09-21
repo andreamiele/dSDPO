@@ -2,7 +2,7 @@
 # dParallel (Zigeng/dParallel-LLaDA-8B-instruct) eval on GSM8K with the SAME confidence-threshold
 # (fast_dllm) decoder as our baseline/distilled models -> apples-to-apples accuracy-vs-NFE Pareto.
 # Cross-canvas: gen_length 128/256/512, block_length=32 throughout, same convention as
-# run_code_baseline_eval.sh / run_mbpp_dparallel_confidence_eval.sh.
+# run_humaneval_baseline_eval.sh / run_mbpp_dparallel_confidence_eval.sh.
 #
 # NOTE: this supersedes the single-canvas (L=256 only) version originally run on UvA IVI/delta
 # (slurm_scripts/eval_dparallel_sweep.sbatch, output eval_results/fastdllm/dparallel/thr<thr>,

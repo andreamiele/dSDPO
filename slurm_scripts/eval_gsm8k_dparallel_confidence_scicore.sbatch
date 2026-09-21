@@ -13,7 +13,7 @@
 #SBATCH --exclude=sgc02  # excluded across other eval jobs on this node after CUDA init failures
                          # (nvidia-smi showed both GPUs idle yet torch.Tensor.to() still failed
                          # with "device(s) busy or unavailable") -- see
-                         # eval_code_sd_L256train_scicore.sbatch. Remove once the node is
+                         # eval_humaneval_sd_L256train_scicore.sbatch. Remove once the node is
                          # confirmed fixed.
 #SBATCH --time=23:00:00
 #SBATCH --qos=a100-1day
@@ -38,7 +38,7 @@ ARTIFACT_DIR=/scicore/home/rothvo/xu0005/dSDPO
 export HF_HOME="$ARTIFACT_DIR/hf_cache"
 # NOTE: no HF_HUB_OFFLINE here. Zigeng/dParallel-LLaDA-8B-instruct has NOT necessarily been
 # cached on scicore before (unlike GSAI-ML/LLaDA-8B-Instruct) -- per the lesson in
-# eval_code_baseline_scicore.sbatch, HF_HUB_OFFLINE=1 fails with "ConnectionError: ...
+# eval_humaneval_baseline_scicore.sbatch, HF_HUB_OFFLINE=1 fails with "ConnectionError: ...
 # OfflineModeIsEnabled" on any not-yet-cached model/dataset. Let this job fetch it once; it'll be
 # cached under $HF_HOME after.
 

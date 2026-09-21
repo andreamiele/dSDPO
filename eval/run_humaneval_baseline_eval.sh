@@ -1,7 +1,7 @@
 #!/bin/bash
 # Baseline accuracy-vs-NFE sweep for the raw GSAI-ML/LLaDA-8B-Instruct model on HumanEval,
 # BEFORE any self-distill LoRA adapter is applied on top of it (companion to
-# run_code_sd_ckpt_L256train_eval.sh's sd_code_fastdllm_L256_naive_18139361 checkpoints). No
+# run_humaneval_sd_ckpt_L256train_eval.sh's sd_code_fastdllm_L256_naive_18139361 checkpoints). No
 # --checkpoint_path: this evaluates the plain instruct model, no adapter.
 #
 # Cross-canvas: evaluated separately at gen_length 128, 256, AND 512 (block_length=32
@@ -14,7 +14,7 @@
 # that hits the walltime can just be resubmitted.
 #
 # Usage:
-#   ./run_code_baseline_eval.sh [gpu_id,gpu_id]
+#   ./run_humaneval_baseline_eval.sh [gpu_id,gpu_id]
 set -e
 cd "$(dirname "$0")"
 
@@ -24,7 +24,7 @@ NUM_GPUS=$(( $(grep -o "," <<< "$GPU_LIST" | wc -l) + 1 ))
 MASTER_PORT=29818
 
 # Only pin CUDA_VISIBLE_DEVICES for local workstation runs -- under SLURM, --gres=gpu already
-# restricts/manages this job's GPU visibility (same convention as run_code_sd_ckpt_L256train_eval.sh
+# restricts/manages this job's GPU visibility (same convention as run_humaneval_sd_ckpt_L256train_eval.sh
 # and eval_dparallel_sweep.sbatch). $GPU_LIST is still used for NUM_GPUS's count either way.
 if [ -n "$SLURM_JOB_ID" ]; then
   CVD_ASSIGN=()
@@ -44,7 +44,7 @@ run_eval () {  # $1=canvas  $2=thr
     echo "---- L=${CANVAS} thr=${THR} already done, skipping ----"; return 0
   fi
   # Larger canvas -> larger per-sample activation footprint; match the batch_size=4-at-L512
-  # precedent from run_code_sd_ckpt_L256train_eval.sh / run_math_L256_rawreward_ng8_trustregion_eval.sh
+  # precedent from run_humaneval_sd_ckpt_L256train_eval.sh / run_math_L256_rawreward_ng8_trustregion_eval.sh
   # to avoid OOM.
   local BS=8
   [ "$CANVAS" -gt 256 ] && BS=4

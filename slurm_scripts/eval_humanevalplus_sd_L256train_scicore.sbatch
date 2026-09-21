@@ -1,9 +1,9 @@
 #!/bin/bash
-# Runs eval/run_code_plus_sd_ckpt_L256train_eval.sh on scicore: HumanEval+ pass@1 fast_dllm
+# Runs eval/run_humanevalplus_sd_ckpt_L256train_eval.sh on scicore: HumanEval+ pass@1 fast_dllm
 # threshold sweep (checkpoints 500/1000/1500 x canvases 128/256/512 x thresholds 0.5-0.99 = up to
 # 63 combos) for the L=256-trained, pure-naive-SD code checkpoint at
 # /scicore/home/rothvo/xu0005/dSDPO/checkpoints/sd_code_fastdllm_L256_naive_18139361 -- the exact
-# same checkpoints already evaluated on plain HumanEval (eval_code_sd_L256train_scicore.sbatch)
+# same checkpoints already evaluated on plain HumanEval (eval_humaneval_sd_L256train_scicore.sbatch)
 # and MBPP (eval_mbpp_sd_L256train_scicore.sbatch), now scored against HumanEval-Plus's expanded
 # test suite as a third held-out benchmark.
 #
@@ -43,7 +43,7 @@ export HF_HOME="$ARTIFACT_DIR/hf_cache"
 # has to download the evalplus/humanevalplus DATASET from the Hub -- a separate resource that has
 # never been fetched on scicore before (only openai/openai_humaneval and mbpp "sanitized" have). A
 # prior attempt with HF_HUB_OFFLINE=1 on a similarly not-yet-cached dataset failed with
-# "ConnectionError: ... OfflineModeIsEnabled" (see eval_code_sd_L256train_scicore.sbatch). Let this
+# "ConnectionError: ... OfflineModeIsEnabled" (see eval_humaneval_sd_L256train_scicore.sbatch). Let this
 # job fetch it once; it'll be cached under $HF_HOME after.
 
 # faulthandler: a raw SIGSEGV crashed the countdown eval sbatch once with no Python traceback
@@ -58,4 +58,4 @@ echo "CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-<unset>}"
 nvidia-smi --query-gpu=index,uuid,memory.used,memory.total,compute_mode,utilization.gpu --format=csv
 echo "========================"
 
-bash run_code_plus_sd_ckpt_L256train_eval.sh "${GPU_LIST:-0,1}"
+bash run_humanevalplus_sd_ckpt_L256train_eval.sh "${GPU_LIST:-0,1}"

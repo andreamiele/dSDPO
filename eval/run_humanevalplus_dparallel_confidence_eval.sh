@@ -1,12 +1,12 @@
 #!/bin/bash
 # dParallel (Zigeng/dParallel-LLaDA-8B-instruct) eval on HumanEval+ (evalplus/humanevalplus) with
 # the SAME confidence-threshold (fast_dllm) decoder and threshold/canvas grid as the baseline and
-# SD checkpoints already evaluated on this benchmark (run_code_plus_baseline_eval.sh /
-# run_code_plus_sd_ckpt_L256train_eval.sh) -> apples-to-apples accuracy-vs-NFE Pareto. No prior
+# SD checkpoints already evaluated on this benchmark (run_humanevalplus_baseline_eval.sh /
+# run_humanevalplus_sd_ckpt_L256train_eval.sh) -> apples-to-apples accuracy-vs-NFE Pareto. No prior
 # dParallel HumanEval+ sweep exists in this repo.
 #
 # Cross-canvas: gen_length 128/256/512, block_length=32 throughout, same convention as
-# run_code_plus_baseline_eval.sh.
+# run_humanevalplus_baseline_eval.sh.
 #
 # THRESHOLDS keep the full 0.5-0.99 baseline/SD grid -- see the low-threshold-degeneracy caveat in
 # run_mbpp_dparallel_confidence_eval.sh (same model, same known GSM8K failure mode to watch for).
@@ -57,7 +57,7 @@ done
 
 echo "==== pass@1 / NFE summary ===="
 # NOTE: parser_json.py's parse_humaneval_answers matches on "humaneval" in setup_name, which also
-# matches "humanevalplus" -- same convention as run_code_plus_baseline_eval.sh.
+# matches "humanevalplus" -- same convention as run_humanevalplus_baseline_eval.sh.
 python3 - <<PYEOF
 import glob, json
 import numpy as np

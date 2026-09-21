@@ -30,7 +30,7 @@ MASTER_PORT=29917
 # Only pin CUDA_VISIBLE_DEVICES for local workstation runs, where you're manually picking free GPU
 # ids. Under SLURM, --gres=gpu already restricts/manages this job's GPU visibility -- clobbering it
 # with a hardcoded/passed-in device list can point the job at GPUs allocated to someone else's job
-# (same convention as slurm_scripts/eval_dparallel_sweep.sbatch, run_code_sd_ckpt_L256train_eval.sh
+# (same convention as slurm_scripts/eval_dparallel_sweep.sbatch, run_humaneval_sd_ckpt_L256train_eval.sh
 # and run_countdown_gdsd_sd_ckpt_L128train_eval.sh). $GPU_LIST is still used for NUM_GPUS's count
 # either way.
 if [ -n "$SLURM_JOB_ID" ]; then

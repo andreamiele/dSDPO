@@ -4,7 +4,7 @@
 # evaluates the plain instruct model, no adapter.
 #
 # Cross-canvas: evaluated separately at gen_length 128, 256, AND 512 (block_length=32
-# throughout -- 4/8/16 blocks respectively), same convention as run_code_baseline_eval.sh /
+# throughout -- 4/8/16 blocks respectively), same convention as run_humaneval_baseline_eval.sh /
 # run_mbpp_baseline_eval.sh. Threshold grid is 0.6-0.99 (6 values), matching every other MATH
 # eval script in this repo (not code's 0.5-0.99 7-value grid).
 #
@@ -29,7 +29,7 @@ NUM_GPUS=$(( $(grep -o "," <<< "$GPU_LIST" | wc -l) + 1 ))
 MASTER_PORT=29522
 
 # Only pin CUDA_VISIBLE_DEVICES for local workstation runs -- under SLURM, --gres=gpu already
-# restricts/manages this job's GPU visibility (same convention as run_code_baseline_eval.sh and
+# restricts/manages this job's GPU visibility (same convention as run_humaneval_baseline_eval.sh and
 # eval_dparallel_sweep.sbatch). $GPU_LIST is still used for NUM_GPUS's count either way.
 if [ -n "$SLURM_JOB_ID" ]; then
   CVD_ASSIGN=()
@@ -53,7 +53,7 @@ run_eval () {  # $1=canvas  $2=thr
     echo "---- L=${CANVAS} thr=${THR} already done, skipping ----"; return 0
   fi
   # Larger canvas -> larger per-sample activation footprint; match the batch_size=4-at-L512
-  # precedent from run_math_L512_probe.sh / run_code_baseline_eval.sh to avoid OOM.
+  # precedent from run_math_L512_probe.sh / run_humaneval_baseline_eval.sh to avoid OOM.
   local BS=8
   [ "$CANVAS" -gt 256 ] && BS=4
   echo "================ MATH-500 | ${MODEL} (baseline) | thr=${THR} | L=${CANVAS} ================"

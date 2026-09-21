@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs eval/run_code_sd_ckpt_L256train_eval.sh on scicore: HumanEval pass@1 fast_dllm threshold
+# Runs eval/run_humaneval_sd_ckpt_L256train_eval.sh on scicore: HumanEval pass@1 fast_dllm threshold
 # sweep (checkpoints 500/1000/1500 x canvases 128/256/512 x thresholds 0.5-0.99 = up to 63 combos)
 # for the L=256-trained, pure-naive-SD code checkpoint at
 # /scicore/home/rothvo/xu0005/dSDPO/checkpoints/sd_code_fastdllm_L256_naive_18139361.
@@ -52,4 +52,4 @@ echo "CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-<unset>}"
 nvidia-smi --query-gpu=index,uuid,memory.used,memory.total,compute_mode,utilization.gpu --format=csv
 echo "========================"
 
-bash run_code_sd_ckpt_L256train_eval.sh "${GPU_LIST:-0,1}"
+bash run_humaneval_sd_ckpt_L256train_eval.sh "${GPU_LIST:-0,1}"

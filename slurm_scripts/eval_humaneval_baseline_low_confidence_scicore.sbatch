@@ -1,8 +1,8 @@
 #!/bin/bash
-# Runs eval/run_code_baseline_low_confidence_eval.sh on scicore: low_confidence (fixed-step,
+# Runs eval/run_humaneval_baseline_low_confidence_eval.sh on scicore: low_confidence (fixed-step,
 # no early exit) HumanEval sweep for the raw GSAI-ML/LLaDA-8B-Instruct model at gen_length
 # 128/256/512 (T=64/128/256 respectively) -- the fixed-step reference point companion to
-# eval_code_baseline_scicore.sbatch's fast_dllm threshold sweep, same idea as the low_confidence
+# eval_humaneval_baseline_scicore.sbatch's fast_dllm threshold sweep, same idea as the low_confidence
 # Countdown eval jobs.
 #
 # Idempotent: the underlying script skips any T dir that already has NUM_GPUS
@@ -11,7 +11,7 @@
 #SBATCH --job-name=eval_code_baseline_low_confidence
 #SBATCH --partition=a100
 #SBATCH --exclude=sgc02  # excluded across other eval jobs on this node after CUDA init failures
-                         # -- see eval_code_sd_L256train_scicore.sbatch. Remove once the node is
+                         # -- see eval_humaneval_sd_L256train_scicore.sbatch. Remove once the node is
                          # confirmed fixed.
 #SBATCH --time=23:00:00
 #SBATCH --qos=a100-1day
@@ -34,7 +34,7 @@ conda activate d1
 
 ARTIFACT_DIR=/scicore/home/rothvo/xu0005/dSDPO
 export HF_HOME="$ARTIFACT_DIR/hf_cache"
-# NOTE: no HF_HUB_OFFLINE -- see eval_code_baseline_scicore.sbatch's note (eval.py has to fetch
+# NOTE: no HF_HUB_OFFLINE -- see eval_humaneval_baseline_scicore.sbatch's note (eval.py has to fetch
 # the openai/openai_humaneval dataset, which previously failed under HF_HUB_OFFLINE=1).
 
 echo "==== GPU diagnostic ===="
@@ -43,4 +43,4 @@ echo "CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-<unset>}"
 nvidia-smi --query-gpu=index,uuid,memory.used,memory.total,compute_mode,utilization.gpu --format=csv
 echo "========================"
 
-bash run_code_baseline_low_confidence_eval.sh "${GPU_LIST:-0,1}"
+bash run_humaneval_baseline_low_confidence_eval.sh "${GPU_LIST:-0,1}"

@@ -4,12 +4,12 @@
 # L=256 canvas, pure naive SD: beta=0.0, sd_teacher_reg=none), evaluated on the held-out MBPP
 # benchmark (sanitized test split, 257 problems, never trained on -- MBPP's own sanitized *train*
 # split is not used anywhere in this repo, exactly mirroring how HumanEval is held out; see the
-# yaml's own header comment). This is the MBPP companion to run_code_sd_ckpt_L256train_eval.sh --
+# yaml's own header comment). This is the MBPP companion to run_humaneval_sd_ckpt_L256train_eval.sh --
 # same checkpoints, same RUNDIR, different benchmark.
 #
 # Cross-canvas: each checkpoint is evaluated separately at gen_length 128, 256, AND 512
 # (block_length=32 throughout -- 4/8/16 blocks respectively), same convention as
-# run_code_sd_ckpt_L256train_eval.sh: this run was trained at L=256, so 128/512 test whether it
+# run_humaneval_sd_ckpt_L256train_eval.sh: this run was trained at L=256, so 128/512 test whether it
 # generalizes to a shorter/longer canvas than it saw in training. Output dirs are kept separate
 # per canvas (..._ck<step>_L<canvas>/thr<thr>/) so none of the three collide.
 #
@@ -32,7 +32,7 @@ MASTER_PORT=29819
 # Only pin CUDA_VISIBLE_DEVICES for local workstation runs, where you're manually picking free GPU
 # ids. Under SLURM, --gres=gpu already restricts/manages this job's GPU visibility -- clobbering it
 # with a hardcoded/passed-in device list can point the job at GPUs allocated to someone else's job
-# (same convention as run_code_sd_ckpt_L256train_eval.sh and eval_dparallel_sweep.sbatch). $GPU_LIST
+# (same convention as run_humaneval_sd_ckpt_L256train_eval.sh and eval_dparallel_sweep.sbatch). $GPU_LIST
 # is still used for NUM_GPUS's count either way.
 if [ -n "$SLURM_JOB_ID" ]; then
   CVD_ASSIGN=()
@@ -42,7 +42,7 @@ fi
 
 MODEL=GSAI-ML/LLaDA-8B-Instruct
 # CHECKPOINTS=(500 1000 1500)  # extend as later checkpoints land -- same set as
-                              # run_code_sd_ckpt_L256train_eval.sh, evaluating the identical
+                              # run_humaneval_sd_ckpt_L256train_eval.sh, evaluating the identical
                               # checkpoints on the second benchmark
 CHECKPOINTS=(2000 2500)
 CANVASES=(128 256 512)
@@ -61,7 +61,7 @@ run_eval () {  # $1=ckpt_dir  $2=ckpt_step  $3=canvas  $4=thr
     echo "---- ck${STEP} L=${CANVAS} thr=${THR} already done, skipping ----"; return 0
   fi
   # Larger canvas -> larger per-sample activation footprint; match the batch_size=4-at-L512
-  # precedent from run_code_sd_ckpt_L256train_eval.sh to avoid OOM.
+  # precedent from run_humaneval_sd_ckpt_L256train_eval.sh to avoid OOM.
   local BS=8
   [ "$CANVAS" -gt 256 ] && BS=4
   echo "================ MBPP | ${RUN_NAME} ck${STEP} | thr=${THR} | L=${CANVAS} ================"
