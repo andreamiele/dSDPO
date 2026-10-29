@@ -20,14 +20,12 @@ import torch
 import os
 import warnings
 from dataclasses import dataclass, field
-from typing import Optional
 
 from transformers import AutoTokenizer, AutoModel, BitsAndBytesConfig
 from trl import TrlParser, ModelConfig
 from peft import LoraConfig
 
 from self_distill_trainer import SelfDistillTrainer
-from self_distill_pg_trainer import SelfDistillPGTrainer
 
 from diffu_grpo_config import DiffuGRPOConfig
 from reward_func import (
@@ -63,7 +61,6 @@ class SelfDistillConfig(DiffuGRPOConfig):
             "help": (
                 "Number of top-K logits to cache per position for commitment softmax. "
                 "32 gives ~13 MB/rollout vs ~200 MB for full vocab (bf16). "
-                "Paper shows negligible signal loss with top-32."
             )
         },
     )
