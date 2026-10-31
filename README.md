@@ -1,71 +1,37 @@
-<div  align="center">
-    <h1>dSDPO: Self-Distilation for Masked Diffuison Language Models (Trajectoray-Internal)</h1>
-  <p>A self-distillation method for dLLMs along the decoding trajectory.</p>
-</div>
+# dSDPO — exploration branch (`fast-dllm-xu-explore`)
 
+Trimmed copy of `fast-dllm-xu-dev`: only the self-distillation training code, the eval
+pipeline, and the configs behind the final paper results. Full experiment history, ablations,
+notebooks and plots live on `fast-dllm-xu-dev`.
 
-## Environment Setup
+## Environment
 
-To setup the environment, run;
-```
+```bash
 conda env create -f env.yml
 conda activate d1
 ```
 
+## Layout
 
-## SFT
+- `diffu-grpo/` — training
+  - `self_distill_trainer.py`, `self_distill_train.py` — trajectory-internal self-distillation
+  - `run_self_distill.sh` — launcher (`CONFIG`, `DATASET`, `NUM_ITER` via env)
+  - `slurm_scripts/` — final-result configs and their launchers
+- `eval/` — `eval.py` (generation), `parse_and_get_acc.py` / `parser_json.py` (scoring),
+  `run_*_eval.sh` per final run
+- `slurm_scripts/` — scicore eval sbatch wrappers for the final runs
+- `dataset/` — Countdown / Sudoku test sets
 
-We open-source our code to perform completion-only masked SFT for dLLMs. We implement the algorithm proposed in [LLaDA](https://github.com/ML-GSAI/LLaDA), and also provide it below for completeness.
+## Final-result configs (`diffu-grpo/slurm_scripts/`)
 
+| run | config | launcher |
+|---|---|---|
+| LLaDA GSM8K L256 | `self_distill_fastdllm_L256_lengrade.yaml` | `CONFIG=... DATASET=gsm8k bash run_self_distill.sh` |
+| LLaDA MATH L256 | `self_distill_fastdllm_L256_math_onpolicy_lengrade_target180.yaml` | `dsdpo_fast_sd_math_onpolicy_lengrade_target180_L256.sbatch` (NUM_ITER=1) |
+| LLaDA code L256 | `self_distill_fastdllm_L256_code_lengrade_target160.yaml` | `dsdpo_fast_sd_code_lengrade_target160_L256.sbatch` |
+| LLaDA code L256, no length grading (LCB) | `self_distill_fastdllm_L256_code.yaml` | `dsdpo_fast_sd_code_L256.sbatch` |
+| ESPO Countdown L128 / L256 | `self_distill_fastdllm_countdown_espo_L128.yaml` / `_L256.yaml` | `dsdpo_fast_sd_countdown_espo_L128.sbatch` / `_L256.sbatch` |
+| ESPO code L256 | `self_distill_fastdllm_code_espo_L256_lengrade_target160.yaml` | `dsdpo_fast_sd_code_espo_L256_lengrade_target160.sbatch` |
+| GDSD Countdown L128 / L256 | `self_distill_fastdllm_countdown_gdsd.yaml` / `_L256.yaml` | `self_distill_fastdllm_countdown_gdsd_local.sh` / `_L256_local.sh` |
 
-The framework follows a similar interface to 🤗 Transformers. `dLLMTrainer` subclasses `Trainer` and overrides the loss computation to implement the diffusion loss. `dLLMDataCollator` extends `DefaultDataCollator` by incorporating a forward noising process applied to each training batch. Additionally, we provide a custom torch dataset, `dLLMSFTDataset`, tailored for completion-only SFT of dLLMs.
-
-To preprocess and tokenize your dataset, you will need to modify `preprocess_dataset`. Presently, it works with the s1K dataset.
-
-SFT results can be reproduced with the command,
-```bash
-# First go to the SFT directory
-cd SFT
-
-CUDA_VISIBLE_DEVICES=0,1 accelerate launch --config_file ddp_config.yaml --main_process_port 29500 --num_processes 2 sft_train.py --grad_accum_steps 4 --batch_size 1 --num_epochs 20 
-# this results in effective batch size of 8 = 1 * 2 * 4, where 2 is the number of gpus.
-```
-
-
-## _diffu_-GRPO
-
-The code is inside the `diffu-grpo` directory.
-
-- `diffu-grpo/slurm_scripts` contains the slurm scripts we used to run the RL experiments
-- Example bash script for running the RL experiment:
-  ```bash
-  cd diffu-GRPO
-  
-  CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 bash run.sh
-  ```
-
-RL training curves across four reasoning tasks, with models initialized from Llada-Instruct (with and without SFT on s1K):
-
-
-## Evaluation
-
-The evaluation code is inside the `eval` directory.
-
-- Run with `bash run_eval.sh`
-- The evaluation file will only save the generations; use the parser to calculate accuracy
-- For example, baseline generations are in the `eval_baselines` directory. Use `python parse_and_get_acc.py` to print the accuracy.
-
-
-## Citation
-
-If you find this work useful, please consider citing:
-
-```bibtex
-@article{zhao2025d1,
-  title={d1: Scaling reasoning in diffusion large language models via reinforcement learning},
-  author={Zhao, Siyan and Gupta, Devaansh and Zheng, Qinqing and Grover, Aditya},
-  journal={arXiv preprint arXiv:2504.12216},
-  year={2025}
-}
-```
-
+ESPO runs need the merged ESPO base (`merge_espo_countdown.sbatch`, `merge_lora_checkpoint.py`).

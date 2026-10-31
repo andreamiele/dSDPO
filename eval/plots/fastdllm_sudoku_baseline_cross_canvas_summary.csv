@@ -1,4 +1,0 @@
-series,best_threshold,NFE,accuracy_%
-gdsd_sudoku_baseline L=128,0.9,62.6,87.65
-gdsd_sudoku_baseline L=256,0.5,45.4,85.3
-gdsd_sudoku_baseline L=512,0.6,76.9,85.84
