@@ -385,11 +385,13 @@ class SelfDistillTrainer(GRPOTrainer):
                         else:
                             completion_softmax = F.softmax(completion_logits, dim=-1)   # self-teacher
 
-                        # --- Sampling (identical to parent) ---
+                        # --- Sampling ---
+                        # use fp32 noise as in eval; bf16 distorts T>0 sampling
                         logits_with_noise = self.add_gumbel_noise(
-                            logits, temperature=temperature, dtype=dtype
-                        )                                                   # [bs, seq_len, V]
-                        x0 = torch.argmax(logits_with_noise, dim=-1)        # [bs, seq_len]
+                            logits[:, prompt_len:], temperature=temperature, dtype=torch.float32
+                        )                                                   # [bs, gen_len, V]
+                        x0 = x.clone()
+                        x0[:, prompt_len:] = torch.argmax(logits_with_noise, dim=-1)  # [bs, seq_len]
                         del logits_with_noise
 
                         if remasking in ("low_confidence", "fast_dllm"):
