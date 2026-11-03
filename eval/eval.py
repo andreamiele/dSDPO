@@ -72,6 +72,8 @@ def evaluate(
     wall_times = []
     all_generations = []
     device = model.device
+    is_dream = getattr(model.config, "model_type", "").lower() == "dream"
+    model_kwargs = dict(model_type="Dream", mask_id=model.config.mask_token_id) if is_dream else {}
 
     for batch in tqdm(dataloader, disable=(dist.get_rank() != 0)):
         start_time = time.time()
@@ -80,15 +82,18 @@ def evaluate(
         questions = batch["questions"]
         prompts = batch["prompts"]
 
-        if remasking in ("fast_dllm", "fast_dllm_entropy"):
+        # generate() is LLaDA-only, so Dream always uses generate_unified
+        if remasking in ("fast_dllm", "fast_dllm_entropy") or is_dream:
             res = generate_unified(
                 model,
                 input_ids,
                 remasking=remasking,
                 thres=threshold,
+                steps=steps,
                 gen_length=gen_length,
                 block_length=block_length,
                 temperature=temperature,
+                **model_kwargs,
             )
             out = res.sequences
             nfes = res.steps_taken.tolist()  # per-example denoising steps == NFE
