@@ -9,7 +9,7 @@ CONFIG=${CONFIG:-slurm_scripts/self_distill_test.yaml}
 RUN_PREFIX=${RUN_PREFIX:-sd_${DATASET}_test_2gpu}
 # Unique per SLURM job (falls back to a timestamp when run outside SLURM)
 RUN_NAME=${RUN_PREFIX}_${SLURM_JOB_ID:-$(date +%Y%m%d_%H%M%S)}
-MODEL_PATH=GSAI-ML/LLaDA-8B-Instruct
+MODEL_PATH=${MODEL_PATH:-GSAI-ML/LLaDA-8B-Instruct}  # Dream: MODEL_PATH=Dream-org/Dream-v0-Instruct-7B
 NUM_ITER=${NUM_ITER:-4} # inner updates per generation; env-overridable (cmdline --num_iterations
                         # below overrides the yaml's num_iterations -- set NUM_ITER=1 for on-policy)
 
