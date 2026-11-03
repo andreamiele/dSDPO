@@ -38,6 +38,7 @@ checkpoints/
 
 # generated eval outputs (regenerable; large generation JSONs)
 eval_results/
+eval_results_dream/
 wandb_cache/
 
 # slurm logs
