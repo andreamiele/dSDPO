@@ -7,14 +7,14 @@ Core idea:
   model's prediction at i right before it is unmasked — serves as a teacher for all
   earlier (noisier) predictions at the same position on the same trajectory.
 
-  Only trajectories whose final output passes the verifier (positive group-relative
-  advantage) contribute to training. The teacher requires zero extra forwards beyond
-  rollout: every p_i^com is a cached output of the rollout's forward pass.
+  The loss is weighted by V(y^0): raw correctness by default (only correct rollouts
+  contribute), or signed group-relative advantages with sd_raw_rewards=False. The teacher
+  needs no extra forwards: every p_i^com is cached from the rollout's forward pass.
 
 Monte Carlo (MC) variant:
   Sample one diffusion step t per rollout. Run ONE gradient-enabled forward on
-  trajectory_states[t], matching the NFE cost of wd1 / standard GRPO. Scale loss
-  by T (the total number of steps) to preserve the unbiased expectation.
+  trajectory_states[t], matching the NFE cost of wd1 / standard GRPO. The loss is the
+  mean over sampled t (no scaling by T).
 """
 
 import numpy as np
@@ -148,7 +148,7 @@ class SelfDistillTrainer(GRPOTrainer):
 
         """
         The following three flags control the SD loss's treatment of the rollout trajectory. 
-        They are muted in most runs, can be deleted in the future, but are left here for ablation and diagnostics.
+        They are unused in most runs, can be deleted in the future, but are left here for ablation and diagnostics.
         """
         # Per-rollout valid-step t-sampling for the SD loss. Only active for fast_dllm (the
         # adaptive decoder whose rollout-speed variance causes the dilution). False => current
@@ -770,7 +770,9 @@ class SelfDistillTrainer(GRPOTrainer):
           3. For every completion position i that:
                - is still masked at trajectory_states[t]   (commit_steps[i] > t)
                - has a valid commitment teacher             (commit_steps[i] >= 0)
-             compute KL(student_pred_i || sg[p_i^com]).
+               - is within the completion                   (up to the first EOS)
+               - is in the same block as t
+             compute D(student_pred_i, sg[p_i^com]), D = KL or JSD per sd_divergence.
           4. Weight by V(y^0) and average. With sd_raw_rewards=True this is the raw
              correctness reward (2.0 correct, 0.0 wrong), so only correct rollouts
              contribute. With sd_raw_rewards=False it is the signed group-relative
