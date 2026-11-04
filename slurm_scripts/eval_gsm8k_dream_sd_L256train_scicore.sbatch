@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs eval/run_gsm8k_dream_sd_ckpt_eval.sh on scicore: fast_dllm threshold sweep (L=256) for the
-# Dream-7B GSM8K self-distill run sd_gsm8k_fastdllm_dream_L256_29519209, checkpoints 2000 and 3736.
+# Dream-7B GSM8K self-distill run sd_gsm8k_fastdllm_dream_L256_29519209, checkpoints 500 and 1000.
 # Resubmit if it hits the walltime; finished thresholds are skipped.
 #SBATCH --job-name=eval_gsm8k_dream_sd_L256train
 #SBATCH --partition=a100
