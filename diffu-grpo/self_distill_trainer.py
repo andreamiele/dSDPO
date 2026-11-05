@@ -397,6 +397,9 @@ class SelfDistillTrainer(GRPOTrainer):
                         logits_with_noise = self.add_gumbel_noise(
                             logits[:, prompt_len:], temperature=temperature, dtype=torch.float32
                         )                                                   # [bs, gen_len, V]
+                        if self.is_dream:
+                            # Dream's lm_head is padded past the tokenizer (152064 vs 151667); those ids don't decode
+                            logits_with_noise[..., len(self.processing_class):] = -np.inf
                         x0 = x.clone()
                         x0[:, prompt_len:] = torch.argmax(logits_with_noise, dim=-1)  # [bs, seq_len]
                         del logits_with_noise
