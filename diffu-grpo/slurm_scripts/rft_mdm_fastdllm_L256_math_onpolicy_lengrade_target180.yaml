@@ -1,0 +1,135 @@
+# RFT baseline (rft_mdm_train.py): identical to the TSD config of the same name, MDM loss instead.
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: math              # <-- MATH training (full Hendrycks MATH train ~7.5K via data_utils change;
+                           # disjoint from the HuggingFaceH4/MATH-500 eval -> no contamination), same
+                           # as self_distill_fastdllm_L256_math_onpolicy.yaml (the plain on-policy run
+                           # this is a length-graded variant of -- see sd_length_penalty below for the
+                           # only real difference). NOTE: the command line in run_self_distill.sh
+                           # overrides this yaml field (see the sbatch's NUM_ITER comment for the
+                           # analogous, actually-load-bearing gotcha on num_iterations) -> the sbatch
+                           # MUST still `export DATASET=math`.
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+num_generations: 4
+# num_iterations=1 means generation runs EVERY optimizer step (no 4x reuse-amortization). To reach
+# the SAME total step budget as the off-policy run (num_train_epochs=1, num_iterations=4 ->
+# product=4), num_train_epochs is bumped to 4 here (num_train_epochs=4, num_iterations=1 ->
+# product=4) -- unchanged from the plain on-policy yaml, kept so ck500/ck1000/.../ck3000 stay at
+# the identical global_step as the plain on-policy run for a clean length-penalty-only comparison.
+num_train_epochs: 4
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+# LLaDAModelLM does NOT support gradient_checkpointing (HANDOFF §5 / the code on-policy yaml's
+# finding: enabling it does not absorb sd_mc_samples=4's ~4x SD-forward activation memory, it just
+# crashes immediately -- ValueError: LLaDAModelLM does not support gradient checkpointing). Do NOT
+# set this to true. If this run OOMs, the documented fallbacks are: drop sd_mc_samples to 2, drop
+# per_device_train_batch_size to 2, or move to the h200 partition (already the default in the
+# sbatch below, same as the plain on-policy run).
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: rft_mdm_math_fastdllm_L256_onpolicy_lengrade_target180
+output_dir: checkpoints/rft_mdm_math_fastdllm_L256_onpolicy_lengrade_target180
+
+save_steps: 500
+save_strategy: steps
+save_total_limit: 10
+
+# Diffusion-specific -- IDENTICAL to self_distill_fastdllm_L256_math_onpolicy.yaml (the plain
+# on-policy run: num_iterations=1 + sd_mc_samples=4 vs 187566's num_iterations=4, same L=256
+# canvas-matched raw-reward recipe) except sd_length_penalty/sd_length_target (see below) -- the
+# ONLY new variable this config isolates on top of the on-policy control.
+max_completion_length: 256
+max_prompt_length: 256     # MATH problems run longer than GSM8K -> matches 187566's canvas exactly
+block_length: 32           # -> 256/32 = 8 blocks
+diffusion_steps: 256       # IGNORED under fast_dllm (data-dependent rollout step-count)
+generation_batch_size: 8
+remasking: fast_dllm
+sd_train_threshold: 0.9
+sd_per_rollout_t: false
+sd_robust_correctness: false  # GSM8K-only flag (env var for the gsm8k correctness func); inert for math
+sd_exclude_eos: false
+sd_include_padding: false
+random_masking: true
+p_mask_prompt: 0.15
+# beta=0.0 -- same reasoning as the plain on-policy yaml: keeps this comparable to 187566's actual
+# historical behavior (beta was dead code when 187566 ran) and isolates the length-penalty as the
+# only new mechanism vs the plain on-policy run, rather than also activating the now-real KL term.
+beta: 0.0
+epsilon: 0.5
+num_iterations: 1          # <-- ON-policy: one gradient step per generation. NOTE: this field alone
+                            # is NOT sufficient -- run_self_distill.sh's cmdline --num_iterations
+                            # flag overrides it; the sbatch MUST `export NUM_ITER=1`.
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
+sd_mc_samples: 4               # <-- average 4 MC t-draws/update, unchanged from the plain on-policy
+                                # run -- ~4x SD-forward activation memory, see sbatch OOM notes.
+sd_raw_rewards: true            # required for sd_length_penalty to have any effect
+                                # (self_distill_trainer.py: "if sd_length_penalty > 0.0 and
+                                # self.sd_raw_rewards")
+
+sd_teacher_reg: none
+sd_teacher_mix: 0.05
+sd_divergence: jsd
+sd_jsd_beta: 0.5
+
+# Length-graded reward (same mechanism as the L=512 MATH lengrade sweep, target 300/400/450, and
+# the original GSM8K L=256 fix): grades the raw {0,2} correctness SD weight DOWN for rollouts
+# longer than sd_length_target, linearly to (1 - sd_length_penalty) at the canvas cap
+# (max_completion_length=256), floored at 0 -- factor = max(0, 1 - lambda*(len-target)/(canvas-target))
+# (self_distill_trainer.py:674-685). Keeps the raw-reward self-sharpening (-> low NFE) but
+# redirects it toward SHORT-correct rollouts instead of any-correct/canvas-filling ones.
+#
+# target=180: motivated directly by dParallel's own measured effective completion length at
+# L=256 on MATH-500 (~150-172 tokens across thresholds, see plots_fastdllm_math.ipynb's
+# dparallel_by_canvas[256] -- this notebook's own investigation into why dParallel compresses so
+# much more than anything trained in this project so far). 180 sits just above that observed
+# range, so ground-truth MATH solutions similar in length to dParallel's typical output are NOT
+# penalized, while this project's own base/on-policy completions (empirically averaging well
+# above 200 tokens at this canvas, see base_L256's effective_length ~236 and on-policy ck500's
+# ~239 in the same notebook) get graded down substantially -- this is a materially MORE aggressive
+# target than any previously tried in this project (L=512's target=300/400/450 sweep, all >=300
+# on a much bigger 512 canvas) and is expected to cost more accuracy for more compression than
+# those runs did. This is the first experiment combining length-grading with on-policy training
+# (num_iterations=1 + sd_mc_samples=4) -- no existing config in this repo does both.
+sd_length_penalty: 1.0
+sd_length_target: 180
+

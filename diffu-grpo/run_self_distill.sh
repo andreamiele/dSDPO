@@ -19,7 +19,7 @@ MASTER_PORT=$(( 10000 + (${SLURM_JOB_ID:-0} % 20000) ))
 
 accelerate launch \
     --config_file accelerate_2gpu.yaml \
-    --main_process_port ${MASTER_PORT} self_distill_train.py \
+    --main_process_port ${MASTER_PORT} ${TRAIN_SCRIPT:-self_distill_train.py} \
     --config $CONFIG \
     --model_path $MODEL_PATH \
     --dataset $DATASET \
