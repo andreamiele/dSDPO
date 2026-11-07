@@ -38,6 +38,7 @@ lr_scheduler_type: constant_with_warmup
 # generation sub-batch (required: it shares a single denoising schedule).
 num_generations: 4
 num_train_epochs: 1
+max_steps: 4000
 
 per_device_eval_batch_size: 1
 per_device_train_batch_size: 4
@@ -57,7 +58,7 @@ output_dir: checkpoints/rft_mdm_gsm8k_fastdllm_L256_lengrade
 # so collapse can come sooner -> keep finer-grained mid checkpoints.
 save_steps: 500
 save_strategy: steps
-save_total_limit: 6
+save_total_limit: 10
 
 # Diffusion-specific  --  L=256 variant of 186544 (only change is the completion length:
 # GSM8K CoTs average ~210 tokens for the base model, so L=128 truncated ~95% of completions

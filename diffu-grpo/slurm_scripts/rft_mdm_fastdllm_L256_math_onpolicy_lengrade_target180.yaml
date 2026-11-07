@@ -46,6 +46,7 @@ num_generations: 4
 # product=4) -- unchanged from the plain on-policy yaml, kept so ck500/ck1000/.../ck3000 stay at
 # the identical global_step as the plain on-policy run for a clean length-penalty-only comparison.
 num_train_epochs: 4
+max_steps: 4000
 
 per_device_eval_batch_size: 1
 per_device_train_batch_size: 4
