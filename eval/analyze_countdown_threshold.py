@@ -1,7 +1,8 @@
 """Why do Countdown TSD thresholds differ in accuracy at near-equal NFE? Uses the --save_trace re-run.
 
 Tables: (1) acc/NFE/length/error types, (2) confidence & commit structure, equation span vs rest,
-(3) paired diff vs thr0.99, (4) accuracy by how parallel the equation was committed.
+(3) problems lost vs thr0.99: same reasoning plan / repeated number, (4) accuracy by how parallel the
+equation was committed (confounded by difficulty), (5) NFE split answer / after first EOS.
 Ratios are sum/sum over samples.
 
 Usage: python analyze_countdown_threshold.py [--canvas 256 128]
@@ -15,6 +16,7 @@ import json
 import os
 import re
 import sys
+from collections import Counter
 
 import numpy as np
 
@@ -50,7 +52,8 @@ def gens_of(d):
         with contextlib.redirect_stdout(io.StringIO()):
             items = parse_countdown_answers(json_data={"generations": g})[2]
         for i, (x, it) in enumerate(zip(g, items)):
-            x.update(key=(os.path.basename(fp), i), correct=bool(it["is_correct"]), eq=it["extracted_answer"])
+            x.update(key=(fp.rsplit("_", 2)[-2], i),  # (rank, idx): filenames embed the threshold
+                      correct=bool(it["is_correct"]), eq=it["extracted_answer"])
             out.append(x)
     return out
 
@@ -131,9 +134,35 @@ def show(title, rows, fmt="{:>9.2f}"):
         print(" ".join(fmt.format(v) if isinstance(v, float) else f"{v!s:>9}" for v in r.values()))
 
 
-def first_diff(a, b):
-    n = min(len(a), len(b))
-    return next((i for i in range(n) if a[i] != b[i]), n if len(a) != len(b) else None)
+def reasoning_plan(text):
+    """Numbers mentioned in the reasoning, in order."""
+    r = re.split(r"</reasoning>|<answer>|</answering", text)[0]
+    return [int(n) for n in re.findall(r"\d+", r)]
+
+
+def repeated_number(x):
+    used = Counter(int(n) for n in re.findall(r"\d+", x["eq"]))
+    have = Counter(x["ground_truth"][0])
+    return any(used[n] > have[n] for n in used if n in have)
+
+
+def nfe_split(x):
+    """Forward passes committing only answer tokens / both / only tokens after the first EOS."""
+    fe, st = x["eff_len"], x["step"]
+    a = m = o = 0
+    for s in set(st.tolist()):
+        ans, aft = (st[:fe] == s).any(), (st[fe:] == s).any()
+        m += ans and aft
+        a += ans and not aft
+        o += aft and not ans
+    return a, m, o
+
+
+def after_blocks(x):
+    """(passes, has_stray_token) for each block entirely after the block where the answer ends."""
+    ids, pb = x["token_ids"], x["nfe_per_block"]
+    cb = -(-x["eff_len"] // BLOCK)
+    return [(pb[b], any(t not in EOS_IDS for t in ids[b * BLOCK:(b + 1) * BLOCK])) for b in range(cb, len(pb))]
 
 
 def run(L):
@@ -149,7 +178,7 @@ def run(L):
     if not data:
         return
 
-    t1, t2, t3, t4 = [], [], [], []
+    t1, t2, t3, t4, t5 = [], [], [], [], []
     ref = {x["key"]: x for x in data.get(HI, [])}
     for thr, rows in data.items():
         n = len(rows)
@@ -183,20 +212,27 @@ def run(L):
         ))
 
         if thr != HI and ref:
-            pairs = [(x, ref[x["key"]]) for x in rows if x["key"] in ref]
-            where = {"same": 0, "reasoning": 0, "equation": 0, "after": 0}
-            flip = {"reasoning": 0, "equation": 0, "after": 0}
-            for x, y in pairs:
-                i = first_diff(x["token_ids"][:x["eff_len"] + 1], y["token_ids"][:y["eff_len"] + 1])
-                loc = "same" if i is None else ("reasoning" if i < y["ans_start"] else
-                                                "equation" if i < y["ans_start"] + y["eq_tok"] else "after")
-                where[loc] += 1
-                if y["correct"] and not x["correct"]:
-                    flip[loc if loc != "same" else "after"] += 1
-            nflip = sum(flip.values())
-            t3.append(dict(L=L, thr=thr, n=len(pairs),
-                           **{f"diff_{k}": 100 * v / len(pairs) for k, v in where.items()},
-                           lost=nflip, **{f"lost_{k}": 100 * v / max(nflip, 1) for k, v in flip.items()}))
+            lost = [x for x in rows if ref[x["key"]]["correct"] and not x["correct"]]
+            same = [x for x in lost if reasoning_plan(x["generations"]) == reasoning_plan(ref[x["key"]]["generations"])]
+            t3.append(dict(L=L, thr=thr, lost=len(lost), same_plan=len(same),
+                           same_plan_pct=100 * len(same) / max(len(lost), 1),
+                           same_plan_rep_num=sum(map(repeated_number, same)),
+                           lost_rep_num_pct=100 * sum(map(repeated_number, lost)) / max(len(lost), 1)))
+
+        split = np.array([nfe_split(x) for x in rows])
+        blks = [b for x in rows for b in after_blocks(x)]
+        clean, stray = [p for p, j in blks if not j], [p for p, j in blks if j]
+        late = ["\\boxed" in tokenizer().decode(x["token_ids"][x["eff_len"]:]) for x in rows]
+        t5.append(dict(
+            L=L, thr=thr, nfe=float(np.mean([x["nfe"] for x in rows])),
+            ans_only=float(split[:, 0].mean()), both=float(split[:, 1].mean()), after_only=float(split[:, 2].mean()),
+            tail_nonEOS=100 * float(np.mean([any(t not in EOS_IDS for t in x["token_ids"][x["eff_len"]:]) for x in rows])),
+            boxed_after_EOS=100 * float(np.mean(late)),
+            stray_blk=100 * len(stray) / max(len(blks), 1),
+            pass_clean=float(np.mean(clean)) if clean else float("nan"),
+            pass_stray=float(np.mean(stray)) if stray else float("nan"),
+            rep_num=100 * float(np.mean([repeated_number(x) for x in rows])),
+        ))
 
     pool = [x for rows in data.values() for x in rows if x["eq_tok"] > 0]
     for lo, hi, lab in [(-1, 1.0, "<=1"), (1.0, 2.0, "(1,2]"), (2.0, 4.0, "(2,4]"), (4.0, 1e9, ">4")]:
@@ -209,9 +245,13 @@ def run(L):
     show(f"L={L} (2) confidence/commit: % first-pass conf>{HI}, mean commit conf, % committed on block's 1st pass; "
          "equation tokens/steps (eq_tpf = sum tok / sum steps), nfe_eq_share = % of NFE that commit an equation token", t2)
     if t3:
-        show(f"L={L} (3) vs thr{HI}: where the output first differs (% pairs); lost = correct@{HI} -> wrong, by location", t3)
+        show(f"L={L} (3) lost = correct@{HI} but wrong here; same_plan = reasoning mentions the same numbers in the same "
+             f"order as at {HI} (lower bound); rep_num = expression repeats a given number", t3)
     show(f"L={L} (4) accuracy by equation tokens per step, pooled over thresholds", t4)
-    for name, t in [("acc_errors", t1), ("commit", t2), ("paired", t3), ("eq_parallel_acc", t4)]:
+    show(f"L={L} (5) per-problem NFE: passes committing only answer / both / only after-first-EOS tokens; "
+         "% problems with non-EOS tokens or \\boxed after first EOS; after-answer blocks: % with stray tokens, "
+         "mean passes per clean / stray block; % expressions repeating a number", t5)
+    for name, t in [("acc_errors", t1), ("commit", t2), ("lost_vs_hi", t3), ("eq_parallel_acc", t4), ("nfe_split", t5)]:
         if t:
             write(f"{name}_L{L}.csv", t)
 
