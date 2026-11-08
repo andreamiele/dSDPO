@@ -21,6 +21,7 @@ import torch.nn.functional as F
 class GenerationResult(NamedTuple):
     sequences: torch.Tensor  # Generated sequences (B, prompt_L + gen_length)
     steps_taken: torch.Tensor  # Number of denoising steps per batch item (B,)
+    steps_per_block: torch.Tensor | None = None  # Denoising steps per block (B, num_blocks)
 
 
 def add_gumbel_noise(logits: torch.Tensor, temperature: float) -> torch.Tensor:
@@ -86,6 +87,7 @@ def generate_unified(
     steps_taken = torch.zeros((B,), dtype=torch.int32, device=x.device)
 
     num_blocks = L // block_length
+    steps_per_block = torch.zeros((B, num_blocks), dtype=torch.int32, device=x.device)
 
     def _decode_block_slice(num_block: int) -> slice:
         return slice(num_block * block_length, (num_block + 1) * block_length)
@@ -161,9 +163,11 @@ def generate_unified(
             x[:, prompt_L:] = torch.where(unmask, x0, generation_part)
 
             # Count a step only for batch elements that had masked positions.
-            steps_taken += block_mask_index.any(dim=-1).int()
+            stepped = block_mask_index.any(dim=-1).int()
+            steps_taken += stepped
+            steps_per_block[:, num_block] += stepped
 
-    return GenerationResult(sequences=x, steps_taken=steps_taken)
+    return GenerationResult(sequences=x, steps_taken=steps_taken, steps_per_block=steps_per_block)
 
 
 def _ar_unmask(mask_index: torch.Tensor) -> torch.Tensor:

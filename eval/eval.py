@@ -97,6 +97,7 @@ def evaluate(
             )
             out = res.sequences
             nfes = res.steps_taken.tolist()  # per-example denoising steps == NFE
+            nfe_blocks = res.steps_per_block.tolist()
         else:
             out = generate(
                 model,
@@ -110,6 +111,7 @@ def evaluate(
                 remasking=remasking,
             )
             nfes = [steps] * out.shape[0]  # fixed-step: NFE == diffusion_steps
+            nfe_blocks = [None] * out.shape[0]
 
         generated_texts = tokenizer.batch_decode(out[:, -gen_length:], skip_special_tokens=False)
         example_result = [
@@ -119,6 +121,7 @@ def evaluate(
                 "generations": generated_texts[j],
                 "ground_truth": gt_answers[j],
                 "nfe": int(nfes[j]),
+                "nfe_per_block": nfe_blocks[j],
             }
             for j in range(len(gt_answers))
         ]
