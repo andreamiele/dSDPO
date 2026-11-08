@@ -22,6 +22,7 @@ class GenerationResult(NamedTuple):
     sequences: torch.Tensor  # Generated sequences (B, prompt_L + gen_length)
     steps_taken: torch.Tensor  # Number of denoising steps per batch item (B,)
     steps_per_block: torch.Tensor | None = None  # Denoising steps per block (B, num_blocks)
+    trace: dict | None = None  # return_trace: per-position commit_step / commit_conf / first_conf (B, L)
 
 
 def add_gumbel_noise(logits: torch.Tensor, temperature: float) -> torch.Tensor:
@@ -50,6 +51,7 @@ def generate_unified(
     mask_id: int = 126336,
     model_type: str | None = None,
     attention_mask: torch.Tensor | None = None,
+    return_trace: bool = False,
 ) -> GenerationResult:
     """Generate completions with the requested remasking strategy."""
 
@@ -88,6 +90,10 @@ def generate_unified(
 
     num_blocks = L // block_length
     steps_per_block = torch.zeros((B, num_blocks), dtype=torch.int32, device=x.device)
+    if return_trace:
+        commit_step = torch.full((B, L), -1, dtype=torch.int32, device=x.device)
+        commit_conf = torch.zeros((B, L), dtype=torch.float32, device=x.device)
+        first_conf = torch.zeros((B, L), dtype=torch.float32, device=x.device)
 
     def _decode_block_slice(num_block: int) -> slice:
         return slice(num_block * block_length, (num_block + 1) * block_length)
@@ -109,7 +115,7 @@ def generate_unified(
         block_index = torch.zeros(L, dtype=torch.bool, device=x.device)
         block_index[block_slice] = True
 
-        for _ in range(block_length):
+        for it in range(block_length):
             generation_part = x[:, prompt_L:]
             mask_index = (generation_part == mask_id) & (
                 steps_taken < max_steps
@@ -160,6 +166,14 @@ def generate_unified(
             elif remasking == "AR":
                 unmask = _ar_unmask(mask_index)
 
+            if return_trace:
+                conf = torch.gather(probs, -1, x0.unsqueeze(-1)).squeeze(-1).float()
+                if it == 0:
+                    first_conf[:, block_slice] = conf[:, block_slice]
+                newly = unmask & mask_index
+                commit_step = torch.where(newly, steps_taken.unsqueeze(-1), commit_step)
+                commit_conf = torch.where(newly, conf, commit_conf)
+
             x[:, prompt_L:] = torch.where(unmask, x0, generation_part)
 
             # Count a step only for batch elements that had masked positions.
@@ -167,7 +181,14 @@ def generate_unified(
             steps_taken += stepped
             steps_per_block[:, num_block] += stepped
 
-    return GenerationResult(sequences=x, steps_taken=steps_taken, steps_per_block=steps_per_block)
+    trace = (
+        dict(commit_step=commit_step, commit_conf=commit_conf, first_conf=first_conf)
+        if return_trace
+        else None
+    )
+    return GenerationResult(
+        sequences=x, steps_taken=steps_taken, steps_per_block=steps_per_block, trace=trace
+    )
 
 
 def _ar_unmask(mask_index: torch.Tensor) -> torch.Tensor:

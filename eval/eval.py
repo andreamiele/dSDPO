@@ -66,6 +66,7 @@ def evaluate(
     block_length=32,
     remasking="low_confidence",
     threshold=None,
+    save_trace=False,
 ):
     model.eval()
     total_processed = torch.tensor(0, device=model.device)
@@ -93,11 +94,15 @@ def evaluate(
                 gen_length=gen_length,
                 block_length=block_length,
                 temperature=temperature,
+                return_trace=save_trace,
                 **model_kwargs,
             )
             out = res.sequences
             nfes = res.steps_taken.tolist()  # per-example denoising steps == NFE
             nfe_blocks = res.steps_per_block.tolist()
+            if save_trace:
+                gen_ids = out[:, -gen_length:].tolist()
+                tr = {k: v.tolist() for k, v in res.trace.items()}
         else:
             out = generate(
                 model,
@@ -125,6 +130,12 @@ def evaluate(
             }
             for j in range(len(gt_answers))
         ]
+        if save_trace:
+            for j, ex in enumerate(example_result):
+                ex["token_ids"] = gen_ids[j]
+                ex["commit_step"] = tr["commit_step"][j]
+                ex["commit_conf"] = [round(c, 5) for c in tr["commit_conf"][j]]
+                ex["first_conf"] = [round(c, 5) for c in tr["first_conf"][j]]
         all_generations.extend(example_result)
         total_processed += len(generated_texts)
         wall_times.append(time.time() - start_time)
@@ -239,6 +250,10 @@ if __name__ == "__main__":
         help="confidence threshold for remasking=fast_dllm",
     )
     parser.add_argument(
+        "--save_trace", action="store_true",
+        help="save token ids and per-token commit step/confidence (generate_unified only)",
+    )
+    parser.add_argument(
         "--limit", type=int, default=-1,
         help="cap #eval examples for a smoke test (-1 = full set)",
     )
@@ -318,6 +333,7 @@ if __name__ == "__main__":
         steps=args.diffusion_steps,
         remasking=args.remasking,
         threshold=args.threshold,
+        save_trace=args.save_trace,
     )
 
     if not args.dont_save:
