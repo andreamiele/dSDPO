@@ -1,5 +1,6 @@
 #!/bin/bash
 # Wall-clock latency/throughput: base vs dParallel vs TSD (LoRA merged), gsm8k, 1x A100, bs1 x 4 thr + bs8 x 2 thr.
+# TSD only, LoRA unmerged: MODELS=tsd EXTRA_ARGS=--no_merge sbatch slurm_scripts/bench_latency_gsm8k_scicore.sbatch
 # Restartable: settings with an existing *_generations.json are skipped.
 #SBATCH --job-name=bench_latency_gsm8k
 #SBATCH --partition=a100
@@ -33,6 +34,6 @@ echo "SLURM_JOB_ID=$SLURM_JOB_ID  NODE=$SLURM_JOB_NODELIST"
 nvidia-smi --query-gpu=index,name,uuid,memory.used,memory.total,utilization.gpu --format=csv
 
 python bench_latency.py --task gsm8k --n 200 --seed 0 \
-  --models base dparallel tsd --tsd_checkpoint "$CKPT" \
+  --models ${MODELS:-base dparallel tsd} --tsd_checkpoint "$CKPT" ${EXTRA_ARGS:-} \
   --thr_bs1 0.8 0.9 0.95 0.99 --thr_bs8 0.9 0.99 \
   --out_dir latency_results/gsm8k_L256_a100

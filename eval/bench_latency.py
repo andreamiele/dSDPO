@@ -32,11 +32,14 @@ def sync():
     torch.cuda.synchronize()
 
 
-def load_model(name, checkpoint, device):
+def load_model(name, checkpoint, device, merge=True):
     path = MODEL_PATHS.get(name, MODEL_PATHS["base"])
     model = AutoModel.from_pretrained(path, trust_remote_code=True, torch_dtype=torch.bfloat16).to(device)
     if checkpoint:
-        model = PeftModel.from_pretrained(model, checkpoint, torch_dtype=torch.bfloat16).merge_and_unload()
+        # bf16 merge rounds away small LoRA deltas; unmerged = the model the paper evaluates
+        model = PeftModel.from_pretrained(model, checkpoint, torch_dtype=torch.bfloat16)
+        if merge:
+            model = model.merge_and_unload()
     tok = AutoTokenizer.from_pretrained(path, trust_remote_code=True)
     return model.eval(), tok, path
 
@@ -141,6 +144,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--models", nargs="+", default=["base", "dparallel", "tsd"])
     ap.add_argument("--tsd_checkpoint", default="")
+    ap.add_argument("--no_merge", action="store_true", help="keep the TSD LoRA unmerged (saved as model 'tsd_unmerged')")
     ap.add_argument("--thr_bs1", type=float, nargs="*", default=[0.8, 0.9, 0.95, 0.99])
     ap.add_argument("--thr_bs8", type=float, nargs="*", default=[0.9, 0.99])
     ap.add_argument("--warmup", type=int, default=3)
@@ -158,44 +162,46 @@ def main():
     env = dict(gpu=torch.cuda.get_device_name(0), host=socket.gethostname(), slurm_job=os.environ.get("SLURM_JOB_ID"),
                torch=torch.__version__, cuda=torch.version.cuda, python=platform.python_version())
     print(env, flush=True)
-    probes = []
+    probe_fp = os.path.join(args.out_dir, "probes.json")
+    probes = json.load(open(probe_fp))["probes"] if os.path.exists(probe_fp) else []
 
     for name in args.models:
         ckpt = args.tsd_checkpoint if name == "tsd" else ""
         if name == "tsd" and not ckpt:
             raise ValueError("--tsd_checkpoint required for model 'tsd'")
-        model, tok, path = load_model(name, ckpt, device)
+        model, tok, path = load_model(name, ckpt, device, merge=not args.no_merge)
+        tag = "tsd_unmerged" if name == "tsd" and args.no_merge else name
         dataset = DATASETS[args.task](tok, subsample=-1, num_examples=0, add_reasoning=True)
         n = len(dataset) if args.n < 0 else args.n
         idxs = sorted(np.random.default_rng(args.seed).choice(len(dataset), n, replace=False).tolist())
         plen = int(np.median([dataset.collate_fn([dataset[i]])["input_ids"].shape[1] for i in idxs]))
         p = probe_forward(model, device, plen, args.gen_length)
-        probes.append(dict(model=name, when="load", prompt_len=plen, **p))
-        print(f"[{name}] probe s/forward: {p}", flush=True)
+        probes.append(dict(model=tag, when="load", prompt_len=plen, **p))
+        print(f"[{tag}] probe s/forward: {p}", flush=True)
 
         for bs, thrs in ((1, args.thr_bs1), (8, args.thr_bs8)):
             if not thrs:
                 continue
             run_setting(model, tok, dataset, idxs[:bs * args.warmup], bs, 0.9, args, device)  # warm-up
             for thr in thrs:
-                fn = os.path.join(args.out_dir, f"{args.task}_{name}_bs{bs}_thr{thr}_generations.json")
+                fn = os.path.join(args.out_dir, f"{args.task}_{tag}_bs{bs}_thr{thr}_generations.json")
                 if os.path.exists(fn):
                     print(f"skip existing {fn}")
                     continue
                 rows, bt, bf = run_setting(model, tok, dataset, idxs, bs, thr, args, device)
-                json.dump(dict(task=args.task, model=name, model_path=path, checkpoint_path=ckpt, batch_size=bs,
+                json.dump(dict(task=args.task, model=tag, model_path=path, checkpoint_path=ckpt, batch_size=bs,
                                threshold=thr, gen_length=args.gen_length, block_length=args.block_length, seed=args.seed,
                                env=env, batch_times=bt, batch_fwds=bf, generations=rows), open(fn, "w"), indent=1)
-                print(f"[{name}] bs={bs} thr={thr}: {sum(bt):.1f}s total, {sum(bt) / len(rows):.3f}s/answer, "
+                print(f"[{tag}] bs={bs} thr={thr}: {sum(bt):.1f}s total, {sum(bt) / len(rows):.3f}s/answer, "
                       f"NFE {np.mean([r['nfe'] for r in rows]):.1f}, {sum(bt) / sum(bf) * 1000:.1f} ms/forward", flush=True)
         if name == args.models[-1]:
             p = probe_forward(model, device, plen, args.gen_length)
-            probes.append(dict(model=name, when="end", prompt_len=plen, **p))
-            print(f"[{name}] end probe s/forward: {p}", flush=True)
+            probes.append(dict(model=tag, when="end", prompt_len=plen, **p))
+            print(f"[{tag}] end probe s/forward: {p}", flush=True)
         del model
         torch.cuda.empty_cache()
 
-    json.dump(dict(env=env, probes=probes), open(os.path.join(args.out_dir, "probes.json"), "w"), indent=1)
+    json.dump(dict(env=env, probes=probes), open(probe_fp, "w"), indent=1)
     summarize(args.out_dir)
 
 
