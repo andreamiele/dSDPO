@@ -23,6 +23,7 @@ conda activate d1
 
 ARTIFACT_DIR=/scicore/home/rothvo/xu0005/dSDPO
 export HF_HOME="$ARTIFACT_DIR/hf_cache"
+export TIKTOKEN_CACHE_DIR="$ARTIFACT_DIR/tiktoken_cache"  # compute nodes are offline; scoring needs cl100k
 export PYTHONFAULTHANDLER=1
 
 CKPT=$ARTIFACT_DIR/checkpoints/sd_code_fastdllm_L256_lengrade_target160_19562328/checkpoint-2000
