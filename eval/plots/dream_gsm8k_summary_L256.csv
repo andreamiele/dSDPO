@@ -1,0 +1,7 @@
+series,best_thr,best_NFE,best_acc,NFE@0.9,acc@0.9
+Dream (Fast-dLLM),0.99,135.5,81.35,94.1,81.05
+dParallel,0.99,90.2,80.14,52.9,78.7
+dParallel (entropy decoder),0.3,63.4,80.29,,
+LLaDA (Fast-dLLM),0.95,97.0,81.05,82.1,80.29
+"TSD, no lengrade (ck500)",0.99,65.0,77.56,39.0,70.51
+"TSD, no lengrade (ck1000)",0.99,53.8,73.39,33.2,66.19
