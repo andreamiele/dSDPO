@@ -1,0 +1,109 @@
+# LLaDA GSM8K TSD repro (self_distill_fastdllm_L256_gsm8k_lengrade_repro.yaml) at lr 1e-6 instead of 3e-6; everything else identical.
+#----------------------------------------------------------------------------------------------------
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: GSAI-ML/LLaDA-8B-Instruct
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: gsm8k
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 1e-6
+lr_scheduler_type: constant_with_warmup
+
+# num_generations == per_device_train_batch_size (=4): each device batch is ONE
+# prompt x 4 generations, so no cross-prompt padding during LLaDA generation.
+# generation_batch_size (8) >= per-device batch (4) => fast_dllm runs as ONE
+# generation sub-batch (required: it shares a single denoising schedule).
+num_generations: 4
+num_train_epochs: 1
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_gsm8k_fastdllm_L256_lengrade_repro_lr1e-6
+output_dir: checkpoints/sd_gsm8k_fastdllm_L256_lengrade_repro_lr1e-6
+
+# Save more often than 185966 (500) so we can checkpoint-select / early-stop before the
+# over-sharpening tail. fast_dllm-in-training removes the fixed-step "brake" on confidence,
+# so collapse can come sooner -> keep finer-grained mid checkpoints.
+save_steps: 500
+save_strategy: steps
+save_total_limit: 8         # 4000/500 = 8 -> keep every ckpt
+
+# Diffusion-specific  --  L=256 variant of 186544 (only change is the completion length:
+# GSM8K CoTs average ~210 tokens for the base model, so L=128 truncated ~95% of completions
+# and forced the model to compress. L=256 matches the eval length and removes that truncation.
+# 48GB GPUs (RTX 6000 Ada), L=128 used ~18GB -> L=256 at batch 4 fits, no other changes needed.
+max_completion_length: 256
+max_prompt_length: 200
+block_length: 32           # -> 256/32 = 8 blocks (vs 4 at L=128)
+diffusion_steps: 256       # IGNORED under fast_dllm: the rollout step-count is data-dependent,
+                           # and the SD loss derives steps_per_block from the actual trajectory
+                           # T (not from this). Dead config here; set to 256 only for consistency.
+generation_batch_size: 8
+remasking: fast_dllm       # <-- confidence-threshold rollout decoding during training
+sd_train_threshold: 0.9    # <-- fixed commit threshold (greedy rollouts => sampled==max conf)
+sd_per_rollout_t: false    # SD-loss timestep sampling: false = t~U[0,T) (current); true =
+                           # per-rollout valid-step sampling (fast_dllm only) so confident
+                           # rollouts aren't under-sampled. sd_dead_rollout_frac is logged
+                           # either way -> watch it to gauge the dilution before flipping on.
+sd_robust_correctness: true # robust eval-matched numeric correctness reward (handles verbose
+                           # answers like "142 questions per day"/"$117"). Required at L=256; the
+                           # strict exact-match default scored those 0 and starved the SD signal.
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.04                 # active policy KL (original run had beta inert, pre-1237e51)
+epsilon: 0.5
+num_iterations: 4
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
+sd_raw_rewards: true
+
+# Same objective as run 185966 (the recoverable mid-checkpoint run): JSD, NO trust-region.
+# Only change here is the rollout DECODER: fast_dllm (thr=0.8) instead of low_confidence, so
+# training-time states match the inference-time decoder we evaluate with.
+sd_teacher_reg: none
+sd_teacher_mix: 0.05           # inert when sd_teacher_reg: none
+sd_divergence: jsd
+sd_jsd_beta: 0.5
+
+# L=256 NFE FIX: length-graded raw-reward SD weight. Keeps sd_raw_rewards: true (so the SD
+# sharpening that yields the low L=128-style NFE is preserved), but down-weights over-long
+# rollouts as SD teachers so the sharpening targets SHORT-correct decoding instead of long
+# canvas-filling. Recreates the L=128 tight-canvas condition via reward. Factor = max(0, 1 -
+# lambda*(len - target)/(canvas - target)); at cap=256 a rollout gets weight (1-lambda).
+# lambda=1.0 -> cap rollout weight 0; target=160 (L=128 solves correctly in ~130, +room).
+sd_length_penalty: 1.0
+sd_length_target: 160
