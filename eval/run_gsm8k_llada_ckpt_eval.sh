@@ -18,7 +18,7 @@ MASTER_PORT=$(( 20000 + (${SLURM_JOB_ID:-$$} % 20000) ))
 if [ -n "$SLURM_JOB_ID" ]; then CVD_ASSIGN=(); else CVD_ASSIGN=("CUDA_VISIBLE_DEVICES=$GPU_LIST"); fi
 
 [ -d "$RUNDIR" ] || { echo "RUNDIR not found: $RUNDIR"; exit 1; }
-CHECKPOINTS="2000 1000 3000"  # common to TSD repro and RFT
+CHECKPOINTS="2000 1000 3000 3736"  # common to TSD repro and RFT
 
 CANVAS=256
 THRESHOLDS=(0.99 0.9 0.95 0.8 0.7 0.6 0.5)  # paper-relevant thresholds first
