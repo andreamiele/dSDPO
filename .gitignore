@@ -54,3 +54,17 @@ wandb_cache/
 
 # log pdfs
 log_pdfs/
+
+rebuttal/
+paper/
+
+# run logs
+*.log
+logs/
+eval/train_logs/
+
+# analysis results (regenerable)
+eval/calib_results/
+eval/countdown_threshold/
+eval/latency_results/
+eval/length_confound/

@@ -1,0 +1,85 @@
+#----------------------------------------------------------------------------------------------------
+# Dream-7B version of self_distill_fastdllm_countdown_gdsd_L256.yaml (LLaDA countdown run), task: sudoku.
+# Continues from the GDSD RL checkpoint; no length grading, beta 0 (same as the LLaDA countdown runs).
+
+# ModelConfig
+use_peft: true
+torch_dtype: bfloat16
+load_in_4bit: false
+model_path: diffusion-reasoning/gdsd_sudoku_dream  # full Dream model; a fresh LoRA is trained on top
+
+attn_implementation: flash_attention_2
+
+lora_r: 64
+lora_alpha: 32
+lora_dropout: 0.05
+peft_task_type: CAUSAL_LM
+
+# SelfDistillConfig / DiffuGRPOConfig
+dataset: sudoku
+seed: 42
+bf16: true
+
+sync_ref_model: false
+
+adam_beta1: 0.9
+adam_beta2: 0.99
+weight_decay: 0.1
+max_grad_norm: 0.2
+
+use_vllm: false
+
+warmup_ratio: 0.0001
+logging_steps: 1
+learning_rate: 3e-6
+lr_scheduler_type: constant_with_warmup
+
+# One prompt x 4 generations per device batch
+num_generations: 4
+num_train_epochs: 1
+max_steps: 4000
+
+per_device_eval_batch_size: 1
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+
+gradient_checkpointing: false
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+resume_from_checkpoint: false
+
+run_name: sd_sudoku_gdsd_fastdllm_dream_L256
+output_dir: checkpoints/sd_sudoku_gdsd_fastdllm_dream_L256
+
+save_steps: 250            # Dream GSM8K run collapsed after ~step 1000
+save_strategy: steps
+save_total_limit: 16
+
+# Diffusion-specific
+max_completion_length: 256
+max_prompt_length: 200
+block_length: 32           # 8 blocks
+diffusion_steps: 256       # unused under fast_dllm
+generation_batch_size: 8   # must be >= per-device batch for fast_dllm
+remasking: fast_dllm       # rollout decoder, same as eval
+mask_id: 151666            # Dream mask token (LLaDA: 126336)
+sd_train_threshold: 0.9    # fast_dllm commit threshold
+sd_per_rollout_t: false
+sd_robust_correctness: false  # GSM8K only
+random_masking: true
+p_mask_prompt: 0.15
+beta: 0.0                  # no policy KL, same as the LLaDA countdown runs
+epsilon: 0.5
+num_iterations: 4
+
+# Self-distillation specific
+sd_top_k_cache: 32
+sd_lambda: 1.0
+sd_use_mc: true
+sd_raw_rewards: true
+
+sd_teacher_reg: none
+sd_teacher_mix: 0.05       # unused when sd_teacher_reg: none
+sd_divergence: jsd
+sd_jsd_beta: 0.5
