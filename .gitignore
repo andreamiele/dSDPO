@@ -68,3 +68,8 @@ eval/calib_results/
 eval/countdown_threshold/
 eval/latency_results/
 eval/length_confound/
+
+
+# workshop related pdf files
+workshop_poster/
+workshop_paper/
